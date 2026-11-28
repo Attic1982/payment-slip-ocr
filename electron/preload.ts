@@ -1,11 +1,21 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppConfig, IngestPageInput, PaymentStatus } from '../src/shared/types';
+import type {
+  AppConfig,
+  ApprovePaymentInput,
+  IngestPageInput,
+  PaymentStatus,
+  School,
+} from '../src/shared/types';
 
 contextBridge.exposeInMainWorld('electron', {
   // Ver1 互換
   analyzeImage: (image: string) => ipcRenderer.invoke('analyze-image', image),
-  onOpenFile: (callback: (fileData: { name: string; content: Uint8Array }) => void) =>
-    ipcRenderer.on('open-file', (_event, value) => callback(value)),
+  onOpenFile: (callback: (fileData: { name: string; content: Uint8Array }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, value: { name: string; content: Uint8Array }) =>
+      callback(value);
+    ipcRenderer.on('open-file', listener);
+    return () => ipcRenderer.removeListener('open-file', listener);
+  },
   saveServiceKey: (jsonText: string) => ipcRenderer.invoke('save-service-key', jsonText),
   checkServiceKey: () => ipcRenderer.invoke('check-service-key'),
   getModelName: () => ipcRenderer.invoke('get-model-name'),
@@ -23,6 +33,8 @@ contextBridge.exposeInMainWorld('electron', {
 
   // Ver2.0 基本参照・名簿インポート
   listSchools: () => ipcRenderer.invoke('schools:list'),
+  updateSchool: (payload: { id: number; patch: Partial<Omit<School, 'id' | 'created_at'>> }) =>
+    ipcRenderer.invoke('schools:update', payload),
   listPayments: (filter?: {
     fiscal_year?: number;
     statuses?: PaymentStatus[];
@@ -32,4 +44,24 @@ contextBridge.exposeInMainWorld('electron', {
   }) => ipcRenderer.invoke('payments:list', filter),
   importRosterFiles: (payload?: { filePaths?: string[]; fiscalYear?: number; defaultAmount?: number | null }) =>
     ipcRenderer.invoke('roster:import-files', payload),
+
+  // Ver2.0 検品・台帳（Phase 3）
+  listReviewItems: (filter?: { fiscal_year?: number; statuses?: PaymentStatus[]; school_id?: number | null }) =>
+    ipcRenderer.invoke('review:list', filter),
+  getReviewSummary: (fiscalYear?: number) => ipcRenderer.invoke('review:summary', fiscalYear),
+  approvePayment: (input: ApprovePaymentInput) => ipcRenderer.invoke('review:approve', input),
+  bulkApproveAutoMatches: (payload?: { fiscalYear?: number; paymentIds?: number[] }) =>
+    ipcRenderer.invoke('review:bulk-approve', payload),
+  holdPayment: (input: ApprovePaymentInput & { reviewReason?: string | null }) =>
+    ipcRenderer.invoke('review:hold', input),
+  ignorePayment: (payload: { paymentId: number; memo?: string | null }) =>
+    ipcRenderer.invoke('review:ignore', payload),
+  searchStudents: (payload: { schoolId: number; query: string; fiscalYear?: number; limit?: number }) =>
+    ipcRenderer.invoke('students:search', payload),
+  listStudents: (payload: { schoolId: number; fiscalYear?: number }) =>
+    ipcRenderer.invoke('students:list', payload),
+  getSchoolProgress: (fiscalYear?: number) => ipcRenderer.invoke('ledger:schools', fiscalYear),
+  getSchoolDetail: (payload: { schoolId: number; fiscalYear?: number }) =>
+    ipcRenderer.invoke('ledger:school-detail', payload),
+  readPdfBytes: (relPath: string) => ipcRenderer.invoke('pdf:read-bytes', relPath),
 });

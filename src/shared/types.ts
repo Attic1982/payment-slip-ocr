@@ -122,3 +122,46 @@ export interface IngestPageResult {
   matchTier: 1 | 2 | 3 | null;
   reasons: string[];
 }
+
+/** 検品リスト表示用の結合レコード */
+export interface PaymentReviewItem extends Payment {
+  school_code: string | null;
+  school_name: string | null;
+  student_name: string | null;
+  student_class_name: string | null;
+  student_attendance_no: number | null;
+  expected_amount: number | null;
+}
+
+/** 検品画面の件数サマリー */
+export interface ReviewSummary {
+  todayAutoCount: number;
+  todayReviewCount: number;
+  todayApprovedCount: number;
+  totalAutoCount: number;
+  totalReviewCount: number;
+  totalApprovedCount: number;
+}
+
+/** 検品：承認・保留リクエスト */
+export interface ApprovePaymentInput {
+  paymentId: number;
+  schoolId: number | null;
+  studentId: number | null;
+  paidAmount: number | null;
+  paymentDate: string | null;
+  memo: string | null;
+}
+
+/** 学校別進捗サマリー（台帳一覧用） */
+export interface SchoolProgress {
+  school_id: number;
+  school_code: string;
+  school_name: string;
+  student_count: number;
+  paid_count: number;
+  unpaid_count: number;
+  mismatch_count: number;
+  review_count: number;
+  pending_auto_count: number;
+}

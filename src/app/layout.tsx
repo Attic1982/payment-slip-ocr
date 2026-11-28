@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "振込情報抽出アプリ",
-  description: "銀行振込用紙から情報を抽出するアプリ",
+  title: "振込OCR Ver2.0",
+  description: "卒業アルバム振込データ一元管理・検品アプリ",
 };
 
 export default function RootLayout({
@@ -12,11 +12,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body
-        className={`antialiased`}
-      >{children}
-      </body>
-    </html >
+    <html lang="ja">
+      <body className="antialiased">{children}</body>
+    </html>
   );
 }

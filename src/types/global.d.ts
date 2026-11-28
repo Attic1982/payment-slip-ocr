@@ -1,11 +1,17 @@
 import type {
   AppConfig,
+  ApprovePaymentInput,
   IngestPageInput,
   IngestPageResult,
   OcrPageItem,
   Payment,
+  PaymentReviewItem,
   PaymentStatus,
+  ReviewSummary,
   School,
+  SchoolProgress,
+  Student,
+  StudentPaymentSummary,
 } from '../shared/types';
 
 export {};
@@ -26,9 +32,8 @@ declare global {
   interface Window {
     electron: {
       // Ver1 互換
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      analyzeImage: (image: string) => Promise<any>;
-      onOpenFile: (callback: (fileData: { name: string; content: Uint8Array }) => void) => void;
+      analyzeImage: (image: string) => Promise<OcrPageItem[] | { error: string; rawText?: string }>;
+      onOpenFile: (callback: (fileData: { name: string; content: Uint8Array }) => void) => () => void;
       saveServiceKey: (jsonText: string) => Promise<{ success: boolean; error?: string }>;
       checkServiceKey: () => Promise<boolean>;
       getModelName: () => Promise<string>;
@@ -45,6 +50,10 @@ declare global {
 
       // Ver2.0 基本参照・名簿インポート
       listSchools: () => Promise<School[]>;
+      updateSchool: (payload: {
+        id: number;
+        patch: Partial<Omit<School, 'id' | 'created_at'>>;
+      }) => Promise<School | null>;
       listPayments: (filter?: {
         fiscal_year?: number;
         statuses?: PaymentStatus[];
@@ -57,6 +66,34 @@ declare global {
         fiscalYear?: number;
         defaultAmount?: number | null;
       }) => Promise<{ canceled: boolean; results: RosterImportResult[]; errors: string[] }>;
+
+      // Ver2.0 検品・台帳（Phase 3）
+      listReviewItems: (filter?: {
+        fiscal_year?: number;
+        statuses?: PaymentStatus[];
+        school_id?: number | null;
+      }) => Promise<PaymentReviewItem[]>;
+      getReviewSummary: (fiscalYear?: number) => Promise<ReviewSummary>;
+      approvePayment: (input: ApprovePaymentInput) => Promise<{ payment: PaymentReviewItem; aliasLearned: boolean }>;
+      bulkApproveAutoMatches: (payload?: {
+        fiscalYear?: number;
+        paymentIds?: number[];
+      }) => Promise<{ approvedCount: number }>;
+      holdPayment: (input: ApprovePaymentInput & { reviewReason?: string | null }) => Promise<PaymentReviewItem>;
+      ignorePayment: (payload: { paymentId: number; memo?: string | null }) => Promise<{ success: boolean }>;
+      searchStudents: (payload: {
+        schoolId: number;
+        query: string;
+        fiscalYear?: number;
+        limit?: number;
+      }) => Promise<Student[]>;
+      listStudents: (payload: { schoolId: number; fiscalYear?: number }) => Promise<Student[]>;
+      getSchoolProgress: (fiscalYear?: number) => Promise<SchoolProgress[]>;
+      getSchoolDetail: (payload: {
+        schoolId: number;
+        fiscalYear?: number;
+      }) => Promise<{ school: School | null; summary: StudentPaymentSummary[] }>;
+      readPdfBytes: (relPath: string) => Promise<Uint8Array | null>;
     };
   }
 }

@@ -10,11 +10,35 @@ import {
   saveAppConfig,
 } from './config';
 import { openDatabase, type DB } from './db/connection';
-import { listPayments, listSchools, type PaymentFilter } from './db/repo';
+import {
+  getSchool,
+  getSchoolProgress,
+  getStudentSummary,
+  listPayments,
+  listSchools,
+  listStudents,
+  updateSchool,
+  type PaymentFilter,
+} from './db/repo';
 import { hasServiceKey, saveServiceKey, VertexOcrClient } from './ocr/vertex';
 import { ingestPaymentPage, savePdfToDataDir } from './services/ingest';
+import {
+  approvePayment,
+  bulkApproveAutoMatches,
+  getReviewSummary,
+  holdPayment,
+  ignorePayment,
+  listReviewItems,
+  searchStudents,
+} from './services/review';
 import { importRosterFile, type ImportResult } from './services/rosterImport';
-import type { AppConfig, IngestPageInput } from '../src/shared/types';
+import type {
+  AppConfig,
+  ApprovePaymentInput,
+  IngestPageInput,
+  PaymentStatus,
+  School,
+} from '../src/shared/types';
 
 // --- app-data:// カスタムプロトコルの特権登録（app.whenReady より前に必須） ---
 protocol.registerSchemesAsPrivileged([
@@ -317,3 +341,85 @@ ipcMain.handle(
     return { canceled: false, results, errors };
   },
 );
+
+// ==================================================================
+// IPC Handlers: 検品・台帳・学校マスタ編集（Phase 3）
+// ==================================================================
+
+ipcMain.handle(
+  'review:list',
+  async (_event, filter?: { fiscal_year?: number; statuses?: PaymentStatus[]; school_id?: number | null }) => {
+    const cfg = loadAppConfig(appConfigPath);
+    return listReviewItems(getDb(), {
+      fiscal_year: filter?.fiscal_year ?? cfg.fiscalYear,
+      statuses: filter?.statuses,
+      school_id: filter?.school_id,
+    });
+  },
+);
+
+ipcMain.handle('review:summary', async (_event, fiscalYear?: number) => {
+  const cfg = loadAppConfig(appConfigPath);
+  return getReviewSummary(getDb(), fiscalYear ?? cfg.fiscalYear);
+});
+
+ipcMain.handle('review:approve', async (_event, input: ApprovePaymentInput) => {
+  return approvePayment(getDb(), getCurrentDataDir(), input);
+});
+
+ipcMain.handle('review:bulk-approve', async (_event, payload?: { fiscalYear?: number; paymentIds?: number[] }) => {
+  const cfg = loadAppConfig(appConfigPath);
+  return bulkApproveAutoMatches(getDb(), payload?.fiscalYear ?? cfg.fiscalYear, payload?.paymentIds);
+});
+
+ipcMain.handle(
+  'review:hold',
+  async (_event, input: ApprovePaymentInput & { reviewReason?: string | null }) => {
+    return holdPayment(getDb(), getCurrentDataDir(), input);
+  },
+);
+
+ipcMain.handle('review:ignore', async (_event, payload: { paymentId: number; memo?: string | null }) => {
+  ignorePayment(getDb(), payload.paymentId, payload.memo);
+  return { success: true };
+});
+
+ipcMain.handle(
+  'students:search',
+  async (_event, payload: { schoolId: number; query: string; fiscalYear?: number; limit?: number }) => {
+    const cfg = loadAppConfig(appConfigPath);
+    return searchStudents(getDb(), payload.fiscalYear ?? cfg.fiscalYear, payload.schoolId, payload.query, payload.limit);
+  },
+);
+
+ipcMain.handle('students:list', async (_event, payload: { schoolId: number; fiscalYear?: number }) => {
+  const cfg = loadAppConfig(appConfigPath);
+  return listStudents(getDb(), payload.fiscalYear ?? cfg.fiscalYear, payload.schoolId);
+});
+
+ipcMain.handle('ledger:schools', async (_event, fiscalYear?: number) => {
+  const cfg = loadAppConfig(appConfigPath);
+  return getSchoolProgress(getDb(), fiscalYear ?? cfg.fiscalYear);
+});
+
+ipcMain.handle('ledger:school-detail', async (_event, payload: { schoolId: number; fiscalYear?: number }) => {
+  const cfg = loadAppConfig(appConfigPath);
+  const fy = payload.fiscalYear ?? cfg.fiscalYear;
+  const school = getSchool(getDb(), payload.schoolId) ?? null;
+  const summary = getStudentSummary(getDb(), fy, payload.schoolId);
+  return { school, summary };
+});
+
+ipcMain.handle(
+  'schools:update',
+  async (_event, payload: { id: number; patch: Partial<Omit<School, 'id' | 'created_at'>> }) => {
+    updateSchool(getDb(), payload.id, payload.patch);
+    return getSchool(getDb(), payload.id) ?? null;
+  },
+);
+
+ipcMain.handle('pdf:read-bytes', async (_event, relPath: string) => {
+  const full = resolveSafeDataPath(getCurrentDataDir(), relPath);
+  if (!full || !fs.existsSync(full)) return null;
+  return new Uint8Array(fs.readFileSync(full));
+});
