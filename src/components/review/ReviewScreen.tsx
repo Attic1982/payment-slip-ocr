@@ -103,7 +103,7 @@ export function ReviewScreen({
   }, []);
 
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || toast.type === 'error') return;
     const t = setTimeout(() => setToast(null), 3500);
     return () => clearTimeout(t);
   }, [toast]);
@@ -246,7 +246,7 @@ export function ReviewScreen({
         if (allErrors.length > 0) {
           showToast(
             'error',
-            `取込完了（自動一致 ${totalAuto}件 / 要確認 ${totalReview}件 / エラー ${allErrors.length}件）`,
+            `取込完了（自動一致 ${totalAuto}件 / 要確認 ${totalReview}件 / エラー ${allErrors.length}件）: ${allErrors[0]}`,
           );
         } else {
           showToast('success', `取込完了：自動一致 ${totalAuto}件 / 要確認 ${totalReview}件`);
@@ -631,7 +631,7 @@ export function ReviewScreen({
       {/* トースト */}
       {toast && (
         <div
-          className={`px-4 py-2 text-xs font-medium flex items-center gap-2 shrink-0 ${
+          className={`px-4 py-2 text-xs font-medium flex items-center justify-between gap-2 shrink-0 ${
             toast.type === 'success'
               ? 'bg-emerald-600 text-white'
               : toast.type === 'error'
@@ -639,8 +639,17 @@ export function ReviewScreen({
                 : 'bg-slate-700 text-white'
           }`}
         >
-          <Sparkles className="w-3.5 h-3.5 shrink-0" />
-          <span>{toast.message}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate" title={toast.message}>{toast.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="px-2 py-0.5 rounded hover:bg-white/20 shrink-0"
+          >
+            閉じる
+          </button>
         </div>
       )}
 
