@@ -165,3 +165,22 @@ export interface SchoolProgress {
   review_count: number;
   pending_auto_count: number;
 }
+
+/** バックアップメタデータ */
+export interface BackupMeta {
+  name: string;
+  backupDir: string;
+  createdAt: string;
+  dbBytes: number;
+  imageFileCount: number;
+  pdfFileCount: number;
+}
+
+/** シンプルExcel出力結果 */
+export interface ExcelExportResult {
+  canceled: boolean;
+  outputPath?: string;
+  schoolName?: string;
+  studentCount?: number;
+  sheetCount?: number;
+}

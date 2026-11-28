@@ -64,4 +64,12 @@ contextBridge.exposeInMainWorld('electron', {
   getSchoolDetail: (payload: { schoolId: number; fiscalYear?: number }) =>
     ipcRenderer.invoke('ledger:school-detail', payload),
   readPdfBytes: (relPath: string) => ipcRenderer.invoke('pdf:read-bytes', relPath),
+
+  // Ver2.0 Excel出力・バックアップ（Phase 4）
+  exportSchoolExcel: (payload: { schoolId: number; fiscalYear?: number; outputPath?: string }) =>
+    ipcRenderer.invoke('excel:export-school', payload),
+  createBackup: () => ipcRenderer.invoke('backup:create'),
+  listBackups: () => ipcRenderer.invoke('backup:list'),
+  restoreBackup: (payload?: { backupDir?: string }) => ipcRenderer.invoke('backup:restore', payload),
+  showInFolder: (fullPath: string) => ipcRenderer.invoke('shell:show-in-folder', fullPath),
 });

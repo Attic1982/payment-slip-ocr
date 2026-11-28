@@ -9,6 +9,7 @@ import {
   RefreshCw,
   AlertTriangle,
   CheckCircle2,
+  FolderOpen,
 } from 'lucide-react';
 import type { School, SchoolProgress, StudentPaymentSummary } from '@/shared/types';
 
@@ -29,7 +30,12 @@ export function LedgerScreen({ fiscalYear, onExportExcel }: LedgerScreenProps) {
   const [detailSchool, setDetailSchool] = useState<School | null>(null);
   const [detailRows, setDetailRows] = useState<StudentPaymentSummary[]>([]);
   const [activeClass, setActiveClass] = useState<string>('ALL');
-  const [detailNotice, setDetailNotice] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [detailNotice, setDetailNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+    outputPath?: string;
+  } | null>(null);
 
   const loadList = useCallback(async () => {
     if (!window.electron) return;
@@ -105,13 +111,32 @@ export function LedgerScreen({ fiscalYear, onExportExcel }: LedgerScreenProps) {
     [detailRows, activeClass],
   );
 
-  const handleExportClick = () => {
-    if (!detailSchool) return;
+  const handleExportClick = async () => {
+    if (!detailSchool || exporting) return;
     if (onExportExcel) {
       onExportExcel(detailSchool);
-    } else {
-      setDetailNotice('シンプルExcel書き出し機能は Phase 4 で接続予定です。');
-      setTimeout(() => setDetailNotice(null), 3000);
+      return;
+    }
+    if (!window.electron) return;
+    setExporting(true);
+    try {
+      const res = await window.electron.exportSchoolExcel({
+        schoolId: detailSchool.id,
+        fiscalYear,
+      });
+      if (res.canceled || !res.outputPath) return;
+      setDetailNotice({
+        type: 'success',
+        text: `Excelを書き出しました（${res.sheetCount ?? 0}シート / ${res.studentCount ?? 0}名）: ${res.outputPath}`,
+        outputPath: res.outputPath,
+      });
+    } catch (e: unknown) {
+      setDetailNotice({
+        type: 'error',
+        text: e instanceof Error ? e.message : 'Excel書き出しに失敗しました',
+      });
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -161,16 +186,42 @@ export function LedgerScreen({ fiscalYear, onExportExcel }: LedgerScreenProps) {
             <button
               type="button"
               onClick={handleExportClick}
-              className="px-3.5 py-2 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+              disabled={exporting}
+              className="px-3.5 py-2 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
             >
               <FileSpreadsheet className="w-4 h-4" />
-              シンプルExcel書き出し
+              {exporting ? '書き出し中...' : 'シンプルExcel書き出し'}
             </button>
           </div>
         </div>
 
         {detailNotice && (
-          <div className="bg-slate-800 text-white text-xs px-5 py-2 shrink-0">{detailNotice}</div>
+          <div
+            className={`text-xs px-5 py-2 shrink-0 flex items-center justify-between gap-3 ${
+              detailNotice.type === 'success' ? 'bg-emerald-700 text-white' : 'bg-rose-700 text-white'
+            }`}
+          >
+            <span className="truncate">{detailNotice.text}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {detailNotice.outputPath && (
+                <button
+                  type="button"
+                  onClick={() => window.electron?.showInFolder(detailNotice.outputPath!)}
+                  className="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 font-semibold flex items-center gap-1"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  フォルダを開く
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDetailNotice(null)}
+                className="px-2 py-1 rounded hover:bg-white/15"
+              >
+                閉じる
+              </button>
+            </div>
+          </div>
         )}
 
         {/* クラス別タブ */}

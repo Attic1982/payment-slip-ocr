@@ -1,6 +1,8 @@
 import type {
   AppConfig,
   ApprovePaymentInput,
+  BackupMeta,
+  ExcelExportResult,
   IngestPageInput,
   IngestPageResult,
   OcrPageItem,
@@ -94,6 +96,19 @@ declare global {
         fiscalYear?: number;
       }) => Promise<{ school: School | null; summary: StudentPaymentSummary[] }>;
       readPdfBytes: (relPath: string) => Promise<Uint8Array | null>;
+
+      // Ver2.0 Excel出力・バックアップ（Phase 4）
+      exportSchoolExcel: (payload: {
+        schoolId: number;
+        fiscalYear?: number;
+        outputPath?: string;
+      }) => Promise<ExcelExportResult>;
+      createBackup: () => Promise<BackupMeta>;
+      listBackups: () => Promise<BackupMeta[]>;
+      restoreBackup: (payload?: {
+        backupDir?: string;
+      }) => Promise<{ canceled: boolean; restoredDbBytes?: number; imageFileCount?: number; pdfFileCount?: number }>;
+      showInFolder: (fullPath: string) => Promise<void>;
     };
   }
 }

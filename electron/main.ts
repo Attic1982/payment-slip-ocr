@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, dialog, protocol, net } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, dialog, protocol, net, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { pathToFileURL } from 'url';
@@ -21,6 +21,8 @@ import {
   type PaymentFilter,
 } from './db/repo';
 import { hasServiceKey, saveServiceKey, VertexOcrClient } from './ocr/vertex';
+import { createBackup, listBackups, restoreBackup } from './services/backup';
+import { exportSchoolExcelToFile } from './services/excelExport';
 import { ingestPaymentPage, savePdfToDataDir } from './services/ingest';
 import {
   approvePayment,
@@ -32,6 +34,7 @@ import {
   searchStudents,
 } from './services/review';
 import { importRosterFile, type ImportResult } from './services/rosterImport';
+import { todayYmd } from '../src/shared/dateParse';
 import type {
   AppConfig,
   ApprovePaymentInput,
@@ -80,9 +83,7 @@ function getCurrentDataDir(): string {
   });
 }
 
-function getDb(): DB {
-  const targetDir = getCurrentDataDir();
-  if (db && activeDataDir === targetDir) return db;
+function closeDb(): void {
   if (db) {
     try {
       db.close();
@@ -91,6 +92,12 @@ function getDb(): DB {
     }
     db = null;
   }
+}
+
+function getDb(): DB {
+  const targetDir = getCurrentDataDir();
+  if (db && activeDataDir === targetDir) return db;
+  closeDb();
   activeDataDir = targetDir;
   db = openDatabase(path.join(targetDir, 'ocr.db'));
   return db;
@@ -192,14 +199,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
-  if (db) {
-    try {
-      db.close();
-    } catch {
-      // ignore
-    }
-    db = null;
-  }
+  closeDb();
 });
 
 app.on('window-all-closed', () => {
@@ -422,4 +422,84 @@ ipcMain.handle('pdf:read-bytes', async (_event, relPath: string) => {
   const full = resolveSafeDataPath(getCurrentDataDir(), relPath);
   if (!full || !fs.existsSync(full)) return null;
   return new Uint8Array(fs.readFileSync(full));
+});
+
+// ==================================================================
+// IPC Handlers: シンプルExcel出力・バックアップ（Phase 4）
+// ==================================================================
+
+ipcMain.handle(
+  'excel:export-school',
+  async (_event, payload: { schoolId: number; fiscalYear?: number; outputPath?: string }) => {
+    const cfg = loadAppConfig(appConfigPath);
+    const fy = payload.fiscalYear ?? cfg.fiscalYear;
+    const currentDb = getDb();
+    const school = getSchool(currentDb, payload.schoolId);
+    if (!school) {
+      throw new Error(`学校 ID=${payload.schoolId} が見つかりません`);
+    }
+
+    let targetPath = payload.outputPath;
+    if (!targetPath) {
+      if (!mainWindow) return { canceled: true };
+      const safeSchoolName = school.name.replace(/[<>:"/\\|?*]/gu, '_');
+      const defaultName = `${fy}年度_${safeSchoolName}_入金台帳_${todayYmd().replace(/-/gu, '')}.xlsx`;
+      const res = await dialog.showSaveDialog(mainWindow, {
+        title: 'シンプルExcelを保存',
+        defaultPath: defaultName,
+        filters: [{ name: 'Excel ブック (*.xlsx)', extensions: ['xlsx'] }],
+      });
+      if (res.canceled || !res.filePath) {
+        return { canceled: true };
+      }
+      targetPath = res.filePath;
+    }
+
+    const exported = await exportSchoolExcelToFile(
+      currentDb,
+      fy,
+      payload.schoolId,
+      cfg.excelExtraColumns,
+      targetPath,
+    );
+    return { canceled: false, ...exported };
+  },
+);
+
+ipcMain.handle('backup:create', async () => {
+  return createBackup(getDb(), getCurrentDataDir());
+});
+
+ipcMain.handle('backup:list', async () => {
+  return listBackups(getCurrentDataDir());
+});
+
+ipcMain.handle('backup:restore', async (_event, payload?: { backupDir?: string }) => {
+  let targetDir = payload?.backupDir;
+  if (!targetDir) {
+    if (!mainWindow) return { canceled: true };
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: '復元するバックアップフォルダを選択',
+      defaultPath: path.join(getCurrentDataDir(), 'backups'),
+      properties: ['openDirectory'],
+    });
+    if (res.canceled || res.filePaths.length === 0) {
+      return { canceled: true };
+    }
+    targetDir = res.filePaths[0];
+  }
+
+  const result = restoreBackup(targetDir, getCurrentDataDir(), {
+    beforeReplace: closeDb,
+    afterReplace: () => {
+      getDb();
+    },
+  });
+  return { canceled: false, ...result };
+});
+
+ipcMain.handle('shell:show-in-folder', async (_event, fullPath: string) => {
+  if (fullPath) {
+    shell.showItemInFolder(path.resolve(fullPath));
+  }
 });
