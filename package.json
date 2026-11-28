@@ -1,0 +1,90 @@
+{
+  "name": "ocr-app-v2",
+  "version": "2.0.0",
+  "private": true,
+  "main": "dist/electron/main.js",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p electron --noEmit && tsc --noEmit",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "dev:electron": "concurrently \"cross-env BROWSER=none npm run dev\" \"wait-on http://localhost:3000 && tsc -p electron && electron .\"",
+    "build:electron": "tsc -p electron && next build && electron-builder",
+    "build:win": "tsc -p electron && next build && electron-builder --win --x64",
+    "pack:win": "tsc -p electron && electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "com.ocr.app.v2",
+    "productName": "振込OCR Ver2",
+    "asar": true,
+    "files": [
+      "dist/**/*",
+      "out/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": ".",
+        "to": ".",
+        "filter": [
+          "service-account.json"
+        ]
+      }
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "build/icon.png"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "portable": {
+      "artifactName": "振込OCR_${version}.exe"
+    }
+  },
+  "dependencies": {
+    "@google/genai": "^2.11.0",
+    "electron-serve": "^3.0.0",
+    "encoding": "^0.1.13",
+    "exceljs": "^4.4.0",
+    "lightningcss": "^1.32.0",
+    "lucide-react": "^0.560.0",
+    "next": "16.0.8",
+    "pdfjs-dist": "^5.4.449",
+    "react": "19.2.1",
+    "react-dom": "19.2.1",
+    "react-dropzone": "^14.3.8",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "concurrently": "^9.2.1",
+    "cross-env": "^10.1.0",
+    "electron": "^39.2.7",
+    "electron-builder": "^26.0.12",
+    "eslint": "^9",
+    "eslint-config-next": "16.0.8",
+    "tailwindcss": "^4",
+    "ts-node": "^10.9.2",
+    "typescript": "^5",
+    "vitest": "^5.1.2",
+    "wait-on": "^9.0.3"
+  }
+}
