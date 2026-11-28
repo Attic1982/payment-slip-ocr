@@ -69,3 +69,56 @@ export interface StudentPaymentSummary {
   payment_status: '未納' | '入金済' | '過不足あり';
   payment_memos: string | null;
 }
+
+/** Excel出力に追加できるオプション列 */
+export type ExcelExtraColumn =
+  | 'kana'
+  | 'class_name'
+  | 'payment_count'
+  | 'student_memo'
+  | 'ocr_name'
+  | 'ocr_billed_amount';
+
+/** アプリ全体の設定（app-config.json） */
+export interface AppConfig {
+  modelName: string;
+  /** 空文字の場合は既定のデータフォルダ（exe隣またはプロジェクト直下の data/）を使用 */
+  dataDir: string;
+  /** 作業中の年度（4月始まりの学校年度） */
+  fiscalYear: number;
+  /** シンプルExcel出力に追加する列 */
+  excelExtraColumns: ExcelExtraColumn[];
+}
+
+/** Vertex AI から返される1伝票分のOCR抽出結果 */
+export interface OcrPageItem {
+  schoolName: string;
+  className: string;
+  name: string;
+  transferAmount: number | null;
+  actualPaidAmount: number | null;
+  paymentDate: string | null;
+}
+
+/** 1ページ分の取込リクエスト（レンダラー → メインプロセス） */
+export interface IngestPageInput {
+  fiscalYear?: number;
+  ocr: OcrPageItem;
+  /** data/ からの相対パス（例: pdfs/2026/20261128/test.pdf） */
+  pdfPath: string | null;
+  pdfPageNo: number | null;
+  /** 氏名クロップ画像（data:image/jpeg;base64,...） */
+  cropNameDataUrl?: string | null;
+  /** 金額クロップ画像（data:image/jpeg;base64,...） */
+  cropAmountDataUrl?: string | null;
+}
+
+/** 1ページ分の取込結果 */
+export interface IngestPageResult {
+  payment: Payment;
+  schoolName: string | null;
+  matchedStudentName: string | null;
+  matchedClassName: string | null;
+  matchTier: 1 | 2 | 3 | null;
+  reasons: string[];
+}

@@ -68,6 +68,45 @@ export function cropAmount3(canvas: HTMLCanvasElement): string {
 }
 
 /**
+ * Ver2.0用：金額欄（Amount1）と右下の機械印字（Amount3）を縦につなげた1枚の画像にする。
+ */
+export function cropAmountCombined(canvas: HTMLCanvasElement): string {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return canvas.toDataURL('image/jpeg', 0.8);
+
+    const width = canvas.width;
+    const height = canvas.height;
+
+    const r1 = { x: width * 0.53, y: height * 0.12, w: width * 0.18, h: height * 0.08 };
+    const r3 = { x: width * 0.85, y: height * 0.67, w: width * 0.11, h: height * 0.06 };
+
+    const gap = 8;
+    const outW = Math.ceil(Math.max(r1.w, r3.w));
+    const outH = Math.ceil(r1.h + gap + r3.h);
+
+    const out = document.createElement('canvas');
+    out.width = outW;
+    out.height = outH;
+    const outCtx = out.getContext('2d');
+    if (!outCtx) return canvas.toDataURL('image/jpeg', 0.8);
+
+    outCtx.fillStyle = '#ffffff';
+    outCtx.fillRect(0, 0, outW, outH);
+
+    // 上段: 金額欄（請求額）
+    outCtx.drawImage(canvas, r1.x, r1.y, r1.w, r1.h, 0, 0, r1.w, r1.h);
+
+    // 区切り線
+    outCtx.fillStyle = '#d1d5db';
+    outCtx.fillRect(0, Math.ceil(r1.h) + Math.floor(gap / 2), outW, 1);
+
+    // 下段: 機械印字（実入金額）
+    outCtx.drawImage(canvas, r3.x, r3.y, r3.w, r3.h, 0, Math.ceil(r1.h) + gap, r3.w, r3.h);
+
+    return out.toDataURL('image/jpeg', 0.9);
+}
+
+/**
  * AI送信用：住所欄を黒塗りにしたページ画像を生成する。
  * 黒塗り対象: 郵便番号・住所・依頼人名（用紙左下の個人情報エリア）
  *
