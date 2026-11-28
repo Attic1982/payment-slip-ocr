@@ -23,7 +23,7 @@ import {
 import { hasServiceKey, saveServiceKey, VertexOcrClient } from './ocr/vertex';
 import { createBackup, listBackups, restoreBackup } from './services/backup';
 import { exportSchoolExcelToFile } from './services/excelExport';
-import { ingestPaymentPage, savePdfToDataDir } from './services/ingest';
+import { ingestPaymentPage, reconcilePendingPayments, savePdfToDataDir } from './services/ingest';
 import {
   approvePayment,
   bulkApproveAutoMatches,
@@ -338,13 +338,22 @@ ipcMain.handle(
         errors.push(e instanceof Error ? e.message : String(e));
       }
     }
-    return { canceled: false, results, errors };
+    const reconciled =
+      results.length > 0
+        ? reconcilePendingPayments(getDb(), getCurrentDataDir(), fy)
+        : { updatedCount: 0, schoolsCreated: 0, autoMatchedCount: 0 };
+    return { canceled: false, results, errors, reconciled };
   },
 );
 
 // ==================================================================
 // IPC Handlers: 検品・台帳・学校マスタ編集（Phase 3）
 // ==================================================================
+
+ipcMain.handle('review:reconcile', async (_event, fiscalYear?: number) => {
+  const cfg = loadAppConfig(appConfigPath);
+  return reconcilePendingPayments(getDb(), getCurrentDataDir(), fiscalYear ?? cfg.fiscalYear);
+});
 
 ipcMain.handle(
   'review:list',

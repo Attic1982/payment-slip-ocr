@@ -1,7 +1,7 @@
 /**
  * 名寄せ（3段階マッチング）とステータス判定
  */
-import { isSameClass, levenshtein, normalizeName, normalizeSchoolName } from './normalize';
+import { isSameClass, levenshtein, normalizeName, normalizeSchoolName, schoolCompareKey } from './normalize';
 import type { PaymentStatus } from './types';
 
 export interface RosterStudent {
@@ -167,7 +167,7 @@ export interface SchoolEntry {
   short_names: string;
 }
 
-/** OCRの学校名から学校を特定（完全一致 → 包含一致 → 1文字違い の順、一意な場合のみ） */
+/** OCRの学校名から学校を特定（完全一致 → 比較キー一致 → 包含一致 → 1文字違い の順、一意な場合のみ） */
 export function matchSchool(ocrSchoolName: string | null | undefined, schools: SchoolEntry[]): number | null {
   const q = normalizeSchoolName(ocrSchoolName);
   if (!q) return null;
@@ -177,6 +177,18 @@ export function matchSchool(ocrSchoolName: string | null | undefined, schools: S
   const exact = schools.filter((s) => keysOf(s).includes(q));
   if (exact.length === 1) return exact[0].id;
   if (exact.length > 1) return null;
+
+  const qCmp = schoolCompareKey(ocrSchoolName);
+  if (qCmp) {
+    const cmpMatches = schools.filter((s) =>
+      [s.name, ...s.short_names.split(/[,、，]/u)]
+        .map((k) => schoolCompareKey(k))
+        .filter((k) => k.length > 0)
+        .includes(qCmp),
+    );
+    if (cmpMatches.length === 1) return cmpMatches[0].id;
+    if (cmpMatches.length > 1) return null;
+  }
 
   const contains = schools.filter((s) => keysOf(s).some((k) => k.length >= 2 && (q.includes(k) || k.includes(q))));
   if (contains.length === 1) return contains[0].id;

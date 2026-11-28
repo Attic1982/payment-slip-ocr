@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   classKey,
+  cleanSchoolName,
   extractClassNum,
   isSameClass,
+  isValidAutoSchoolName,
   levenshtein,
   normalizeName,
   normalizeSchoolName,
   parseAmount,
+  schoolCompareKey,
 } from '../src/shared/normalize';
 
 describe('normalizeName', () => {
@@ -78,6 +81,17 @@ describe('normalizeSchoolName', () => {
     expect(normalizeSchoolName('拝島小学校')).toBe('拝島小');
     expect(normalizeSchoolName('拝島 小')).toBe('拝島小');
     expect(normalizeSchoolName('都立〇〇高等学校')).toBe('都立〇〇高');
+  });
+  it('cleanSchoolName / isValidAutoSchoolName / schoolCompareKey', () => {
+    expect(cleanSchoolName('[ 武蔵村山三中 ]')).toBe('武蔵村山三中');
+    expect(cleanSchoolName('【立川第五中学校】')).toBe('立川第五中学校');
+    expect(isValidAutoSchoolName('[ 武蔵村山三中 ]')).toBe(true);
+    expect(isValidAutoSchoolName('不明な学校')).toBe(false);
+    expect(isValidAutoSchoolName('中学校')).toBe(false);
+    expect(isValidAutoSchoolName('')).toBe(false);
+    expect(schoolCompareKey('立川第五中学校')).toBe('立川5中');
+    expect(schoolCompareKey('立川五中')).toBe('立川5中');
+    expect(schoolCompareKey('立川5中')).toBe('立川5中');
   });
 });
 

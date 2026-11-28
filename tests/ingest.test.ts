@@ -3,10 +3,19 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type DB } from '../electron/db/connection';
-import { addAlias, getPayment, upsertSchool, upsertStudent } from '../electron/db/repo';
+import {
+  addAlias,
+  getPayment,
+  insertPayment,
+  listSchools,
+  updateSchool,
+  upsertSchool,
+  upsertStudent,
+} from '../electron/db/repo';
 import {
   ingestPaymentPage,
   movePaymentImagesToSchool,
+  reconcilePendingPayments,
   savePdfToDataDir,
 } from '../electron/services/ingest';
 
@@ -184,5 +193,117 @@ describe('ingest pipeline', () => {
 
     const updated = getPayment(db, res.payment.id)!;
     expect(updated.crop_name_path).toBe(moved.crop_name_path);
+  });
+
+  it('未登録の有効な学校名（印刷記載）は取込時に自動登録・紐づけされ、表記ゆれも重複登録しない', () => {
+    const r1 = ingestPaymentPage(
+      db,
+      dataDir,
+      {
+        fiscalYear: 2026,
+        pdfPath: 'pdfs/2026/20261128/a.pdf',
+        pdfPageNo: 1,
+        cropNameDataUrl: DUMMY_JPEG,
+        cropAmountDataUrl: DUMMY_JPEG,
+        ocr: {
+          schoolName: '[ 武蔵村山三中 ]',
+          className: 'A組',
+          name: '松原 司',
+          transferAmount: 8360,
+          actualPaidAmount: 8360,
+          paymentDate: '2025-11-19',
+        },
+      },
+      '2026-11-28',
+    );
+
+    expect(r1.payment.school_id).not.toBeNull();
+    expect(r1.schoolName).toBe('武蔵村山三中');
+    expect(r1.payment.crop_name_path).toBe(`images/2026/S003/${r1.payment.id}_name.jpg`);
+    expect(r1.payment.review_reason).toBe('名簿不一致');
+
+    // 表記ゆれで2枚目が来ても同じ school_id になること
+    const r2 = ingestPaymentPage(
+      db,
+      dataDir,
+      {
+        fiscalYear: 2026,
+        pdfPath: 'pdfs/2026/20261128/a.pdf',
+        pdfPageNo: 2,
+        ocr: {
+          schoolName: '武蔵村山第三中学校',
+          className: '3組',
+          name: '五条 悟',
+          transferAmount: 8360,
+          actualPaidAmount: 8360,
+          paymentDate: '2025-11-19',
+        },
+      },
+      '2026-11-28',
+    );
+    expect(r2.payment.school_id).toBe(r1.payment.school_id);
+    expect(listSchools(db)).toHaveLength(3);
+  });
+
+  it('reconcilePendingPayments は school_id=null の既存伝票に学校を自動登録・画像移動し、名簿追加後に自動一致へ更新する', () => {
+    // 先に _unassigned で school_id=null の伝票が作られていたケース
+    fs.mkdirSync(path.join(dataDir, 'images', '2026', '_unassigned'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir, 'images', '2026', '_unassigned', '99_name.jpg'), 'dummy');
+    const pid = insertPayment(db, {
+      fiscal_year: 2026,
+      school_id: null,
+      student_id: null,
+      ocr_school_name: '羽村東小学校',
+      ocr_class_text: '2組',
+      ocr_name: '高橋 栞',
+      ocr_amount: 8360,
+      ocr_billed_amount: 8360,
+      ocr_payment_date: '2025-11-18',
+      paid_amount: 8360,
+      payment_date: '2025-11-18',
+      pdf_path: 'pdfs/2026/20261128/test.pdf',
+      pdf_page_no: 7,
+      crop_name_path: 'images/2026/_unassigned/99_name.jpg',
+      crop_amount_path: null,
+      status: 'NEEDS_REVIEW',
+      review_reason: '学校不明',
+      memo: null,
+    });
+    // ファイル名も paymentId に合わせておく
+    fs.renameSync(
+      path.join(dataDir, 'images', '2026', '_unassigned', '99_name.jpg'),
+      path.join(dataDir, 'images', '2026', '_unassigned', `${pid}_name.jpg`),
+    );
+    db.prepare('UPDATE payments SET crop_name_path = ? WHERE id = ?').run(
+      `images/2026/_unassigned/${pid}_name.jpg`,
+      pid,
+    );
+
+    const r1 = reconcilePendingPayments(db, dataDir, 2026, '2026-11-28');
+    expect(r1.schoolsCreated).toBe(1);
+    expect(r1.updatedCount).toBe(1);
+
+    const afterSchool = getPayment(db, pid)!;
+    expect(afterSchool.school_id).not.toBeNull();
+    expect(afterSchool.crop_name_path).toBe(`images/2026/S003/${pid}_name.jpg`);
+    expect(fs.existsSync(path.join(dataDir, `images/2026/S003/${pid}_name.jpg`))).toBe(true);
+
+    // その後、学校に既定金額と名簿を登録して再名寄せすると AUTO_MATCH になる
+    updateSchool(db, afterSchool.school_id!, { default_amount: 8360 });
+    const sid = upsertStudent(db, {
+      fiscal_year: 2026,
+      school_id: afterSchool.school_id!,
+      class_name: '2',
+      class_order: 2,
+      attendance_no: 1,
+      name: '髙橋 栞',
+    }).id;
+
+    const r2 = reconcilePendingPayments(db, dataDir, 2026, '2026-11-28');
+    expect(r2.autoMatchedCount).toBe(1);
+    const afterRoster = getPayment(db, pid)!;
+    expect(afterRoster.student_id).toBe(sid);
+    expect(afterRoster.status).toBe('AUTO_MATCH');
+    expect(afterRoster.review_reason).toBeNull();
   });
 });

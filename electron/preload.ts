@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('electron', {
     ipcRenderer.invoke('roster:import-files', payload),
 
   // Ver2.0 検品・台帳（Phase 3）
+  reconcilePayments: (fiscalYear?: number) => ipcRenderer.invoke('review:reconcile', fiscalYear),
   listReviewItems: (filter?: { fiscal_year?: number; statuses?: PaymentStatus[]; school_id?: number | null }) =>
     ipcRenderer.invoke('review:list', filter),
   getReviewSummary: (fiscalYear?: number) => ipcRenderer.invoke('review:summary', fiscalYear),

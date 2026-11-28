@@ -13,8 +13,9 @@ import path from 'path';
 import * as XLSX from 'xlsx';
 import type { DB } from '../db/connection';
 import { transaction } from '../db/connection';
-import { listSchools, upsertSchool, upsertStudent } from '../db/repo';
-import { extractClassNum, normalizeName, normalizeSchoolName } from '../../src/shared/normalize';
+import { getSchool, listSchools, nextSchoolCode, schoolEntries, upsertSchool, upsertStudent } from '../db/repo';
+import { matchSchool } from '../../src/shared/matching';
+import { extractClassNum, normalizeName } from '../../src/shared/normalize';
 
 export interface ParsedStudent {
   class_name: string;
@@ -147,26 +148,17 @@ export interface ImportResult {
   warnings: string[];
 }
 
-/** 次の自動採番学校コード（S001, S002, ...） */
-function nextSchoolCode(db: DB): string {
-  const codes = listSchools(db)
-    .map((s) => /^S(\d+)$/u.exec(s.school_code)?.[1])
-    .filter((x): x is string => !!x)
-    .map(Number);
-  const n = (codes.length ? Math.max(...codes) : 0) + 1;
-  return `S${String(n).padStart(3, '0')}`;
-}
-
-/** 名簿データをDBへ登録（学校は名前で既存検索、無ければ自動登録） */
+/** 名簿データをDBへ登録（学校はコード・名前表記ゆれで既存検索、無ければ自動登録） */
 export function importRoster(db: DB, parsed: ParsedRoster, file: string, opts: ImportOptions): ImportResult {
   const schoolName = (opts.schoolName ?? schoolNameFromFile(file)).trim();
   return transaction(db, () => {
-    const key = normalizeSchoolName(schoolName);
-    const existing = listSchools(db).find(
-      (s) =>
-        (opts.schoolCode && s.school_code === opts.schoolCode) ||
-        normalizeSchoolName(s.name) === key,
-    );
+    let existing = opts.schoolCode
+      ? listSchools(db).find((s) => s.school_code === opts.schoolCode)
+      : undefined;
+    if (!existing) {
+      const matchedId = matchSchool(schoolName, schoolEntries(db));
+      if (matchedId !== null) existing = getSchool(db, matchedId);
+    }
     const schoolCode = existing?.school_code ?? opts.schoolCode ?? nextSchoolCode(db);
     const schoolId = upsertSchool(db, {
       school_code: schoolCode,

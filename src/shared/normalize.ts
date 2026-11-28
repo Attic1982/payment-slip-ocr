@@ -113,6 +113,35 @@ export function normalizeSchoolName(raw: string | null | undefined): string {
   return s;
 }
 
+/** 振込用紙から抽出した学校名の表示用クリーンアップ（括弧記号・余分な空白の除去） */
+export function cleanSchoolName(raw: string | null | undefined): string {
+  if (!raw) return '';
+  let s = String(raw).normalize('NFKC').trim();
+  s = s.replace(/^[\s\[\]【】()（）「」『』]+|[\s\[\]【】()（）「」『』]+$/gu, '');
+  s = s.replace(/\s+/gu, ' ').trim();
+  return s;
+}
+
+/** 自動学校登録の対象として妥当な学校名かどうかを判定する */
+export function isValidAutoSchoolName(raw: string | null | undefined): boolean {
+  const cleaned = cleanSchoolName(raw);
+  const norm = normalizeSchoolName(cleaned);
+  if (!norm || Array.from(norm).length < 2) return false;
+  if (/不明|読取不可|読み取り不可|該当なし|unknown/iu.test(cleaned)) return false;
+  if (/^(小|中|高|学校|小学校|中学校|高校|高等学校|学園)$/u.test(norm)) return false;
+  return true;
+}
+
+/**
+ * 表記ゆれ吸収用の学校名比較キー。
+ * 「立川第五中学校」→「立川5中」、「立川五中」→「立川5中」のように漢数字・第を統一する。
+ */
+export function schoolCompareKey(raw: string | null | undefined): string {
+  const norm = normalizeSchoolName(raw);
+  if (!norm) return '';
+  return kanjiNumeralsToDigits(norm).replace(/第/gu, '');
+}
+
 /** 金額文字列 → 数値（カンマ・円記号等を除去）。読めなければ null */
 export function parseAmount(val: unknown): number | null {
   if (val === null || val === undefined || val === '') return null;

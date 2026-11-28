@@ -67,9 +67,19 @@ declare global {
         filePaths?: string[];
         fiscalYear?: number;
         defaultAmount?: number | null;
-      }) => Promise<{ canceled: boolean; results: RosterImportResult[]; errors: string[] }>;
+      }) => Promise<{
+        canceled: boolean;
+        results: RosterImportResult[];
+        errors: string[];
+        reconciled?: { updatedCount: number; schoolsCreated: number; autoMatchedCount: number };
+      }>;
 
       // Ver2.0 検品・台帳（Phase 3）
+      reconcilePayments: (fiscalYear?: number) => Promise<{
+        updatedCount: number;
+        schoolsCreated: number;
+        autoMatchedCount: number;
+      }>;
       listReviewItems: (filter?: {
         fiscal_year?: number;
         statuses?: PaymentStatus[];

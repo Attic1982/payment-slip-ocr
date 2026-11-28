@@ -97,6 +97,16 @@ describe('matchSchool', () => {
     expect(matchSchool('八王子中学校', schools)).toBeNull();
     expect(matchSchool('', schools)).toBeNull();
   });
+  it('第・漢数字・アラビア数字の表記ゆれを吸収して一致する', () => {
+    const list = [
+      { id: 10, name: '立川第五中学校', short_names: '' },
+      { id: 11, name: '武蔵村山三中', short_names: '' },
+    ];
+    expect(matchSchool('立川五中', list)).toBe(10);
+    expect(matchSchool('立川5中', list)).toBe(10);
+    expect(matchSchool('武蔵村山第三中学校', list)).toBe(11);
+    expect(matchSchool('[ 武蔵村山三中 ]', list)).toBe(11);
+  });
 });
 
 describe('decideStatus', () => {

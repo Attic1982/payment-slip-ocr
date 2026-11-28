@@ -10,18 +10,19 @@ import path from 'path';
 import type { DB } from '../db/connection';
 import {
   countActivePayments,
+  findOrCreateSchoolByName,
   getAliasesForSchool,
   getPayment,
   getRoster,
   getSchool,
   insertPayment,
+  listPayments,
   resolveExpectedAmount,
-  schoolEntries,
   updatePayment,
 } from '../db/repo';
 import { resolveSafeDataPath, toPosixRelPath } from '../config';
 import { parsePaymentDate, todayYmd } from '../../src/shared/dateParse';
-import { decideStatus, matchSchool, matchStudent, type MatchResult } from '../../src/shared/matching';
+import { decideStatus, matchStudent, type MatchResult } from '../../src/shared/matching';
 import { parseAmount } from '../../src/shared/normalize';
 import type { IngestPageInput, IngestPageResult } from '../../src/shared/types';
 
@@ -106,8 +107,9 @@ export function ingestPaymentPage(
   const ocrBilledAmount = parseAmount(ocr.transferAmount);
   const parsedDate = parsePaymentDate(ocr.paymentDate, fiscalYear, today);
 
-  // 1. 学校特定
-  const schoolId = matchSchool(ocr.schoolName, schoolEntries(db));
+  // 1. 学校特定（印刷されている有効な学校名が未登録なら自動登録）
+  const schoolRes = findOrCreateSchoolByName(db, ocr.schoolName);
+  const schoolId = schoolRes?.schoolId ?? null;
   const school = schoolId !== null ? getSchool(db, schoolId) : undefined;
 
   // 2. 生徒の3段階マッチング
@@ -229,4 +231,98 @@ export function movePaymentImagesToSchool(
     });
   }
   return { crop_name_path: nextName, crop_amount_path: nextAmount };
+}
+
+/**
+ * 未承認伝票（NEEDS_REVIEW / AUTO_MATCH）を現在の学校マスタ・名簿・別名辞書で再名寄せする。
+ * - school_id が未特定の伝票は ocr_school_name から自動登録・紐づけ＆画像移動を行う。
+ * - 名簿が後から取り込まれた場合も生徒紐づけ・ステータスを最新化する。
+ */
+export function reconcilePendingPayments(
+  db: DB,
+  dataDir: string,
+  fiscalYear: number,
+  today: string = todayYmd(),
+): { updatedCount: number; schoolsCreated: number; autoMatchedCount: number } {
+  const pending = listPayments(db, {
+    fiscal_year: fiscalYear,
+    statuses: ['NEEDS_REVIEW', 'AUTO_MATCH'],
+  });
+
+  let updatedCount = 0;
+  let schoolsCreated = 0;
+  let autoMatchedCount = 0;
+
+  for (const p of pending) {
+    let schoolId = p.school_id;
+    let changed = false;
+
+    if (schoolId === null && p.ocr_school_name) {
+      const res = findOrCreateSchoolByName(db, p.ocr_school_name);
+      if (res) {
+        schoolId = res.schoolId;
+        if (res.created) schoolsCreated += 1;
+        changed = true;
+      }
+    }
+
+    let match: MatchResult | null = null;
+    let studentId: number | null = null;
+    let expectedAmount: number | null = null;
+    let existingPaymentCount = 0;
+
+    if (schoolId !== null) {
+      const roster = getRoster(db, fiscalYear, schoolId);
+      const aliases = getAliasesForSchool(db, fiscalYear, schoolId);
+      match = matchStudent({ ocrName: p.ocr_name, ocrClass: p.ocr_class_text }, roster, aliases);
+      studentId = match.studentId;
+      if (studentId !== null) {
+        expectedAmount = resolveExpectedAmount(db, studentId);
+        existingPaymentCount = countActivePayments(db, studentId, p.id);
+      }
+    }
+
+    const parsedDate = parsePaymentDate(p.payment_date ?? p.ocr_payment_date, fiscalYear, today);
+    const paidAmount = p.paid_amount ?? p.ocr_amount;
+    const decision = decideStatus({
+      schoolId,
+      match,
+      expectedAmount,
+      paidAmount,
+      existingPaymentCount,
+      dateValid: parsedDate.valid,
+      dateReason: parsedDate.reason,
+    });
+    const nextReason = decision.reasons.length > 0 ? decision.reasons.join(' / ') : null;
+
+    if (
+      schoolId !== p.school_id ||
+      studentId !== p.student_id ||
+      decision.status !== p.status ||
+      nextReason !== p.review_reason ||
+      parsedDate.date !== p.payment_date
+    ) {
+      updatePayment(db, p.id, {
+        school_id: schoolId,
+        student_id: studentId,
+        payment_date: parsedDate.date,
+        status: decision.status,
+        review_reason: nextReason,
+      });
+      changed = true;
+    }
+
+    if (schoolId !== null && schoolId !== p.school_id) {
+      movePaymentImagesToSchool(db, dataDir, p.id, schoolId);
+    }
+
+    if (changed) {
+      updatedCount += 1;
+      if (decision.status === 'AUTO_MATCH' && p.status !== 'AUTO_MATCH') {
+        autoMatchedCount += 1;
+      }
+    }
+  }
+
+  return { updatedCount, schoolsCreated, autoMatchedCount };
 }

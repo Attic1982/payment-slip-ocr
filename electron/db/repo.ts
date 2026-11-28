@@ -3,8 +3,8 @@
  */
 import type { DB } from './connection';
 import { nn } from './connection';
-import { normalizeName } from '../../src/shared/normalize';
-import type { AliasEntry, RosterStudent, SchoolEntry } from '../../src/shared/matching';
+import { cleanSchoolName, isValidAutoSchoolName, normalizeName } from '../../src/shared/normalize';
+import { matchSchool, type AliasEntry, type RosterStudent, type SchoolEntry } from '../../src/shared/matching';
 import type { Payment, PaymentStatus, School, Student, StudentPaymentSummary } from '../../src/shared/types';
 
 type Row = Record<string, unknown>;
@@ -60,6 +60,42 @@ export function updateSchool(db: DB, id: number, patch: Partial<Omit<School, 'id
 
 export function schoolEntries(db: DB): SchoolEntry[] {
   return db.prepare('SELECT id, name, short_names FROM schools').all() as unknown as SchoolEntry[];
+}
+
+/** 次の自動採番学校コード（S001, S002, ...） */
+export function nextSchoolCode(db: DB): string {
+  const codes = listSchools(db)
+    .map((s) => /^S(\d+)$/u.exec(s.school_code)?.[1])
+    .filter((x): x is string => !!x)
+    .map(Number);
+  const n = (codes.length ? Math.max(...codes) : 0) + 1;
+  return `S${String(n).padStart(3, '0')}`;
+}
+
+/**
+ * OCR等で得た学校名から既存学校を検索し、見つからなければ妥当な学校名に限り自動登録する。
+ */
+export function findOrCreateSchoolByName(
+  db: DB,
+  rawSchoolName: string | null | undefined,
+  defaultAmount: number | null = null,
+): { schoolId: number; created: boolean } | null {
+  const cleaned = cleanSchoolName(rawSchoolName);
+  if (!cleaned) return null;
+  const matchedId = matchSchool(cleaned, schoolEntries(db));
+  if (matchedId !== null) {
+    return { schoolId: matchedId, created: false };
+  }
+  if (!isValidAutoSchoolName(cleaned)) {
+    return null;
+  }
+  const schoolId = upsertSchool(db, {
+    school_code: nextSchoolCode(db),
+    name: cleaned,
+    short_names: '',
+    default_amount: defaultAmount,
+  });
+  return { schoolId, created: true };
 }
 
 // ------------------------------------------------------------------

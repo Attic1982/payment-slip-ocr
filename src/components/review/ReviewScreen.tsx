@@ -416,6 +416,23 @@ export function ReviewScreen({
     }
   }, [fiscalYear, items, loadData, saving, showToast]);
 
+  const handleReconcile = useCallback(async () => {
+    if (!window.electron || saving) return;
+    setSaving(true);
+    try {
+      const res = await window.electron.reconcilePayments(fiscalYear);
+      showToast(
+        'success',
+        `再名寄せ完了：更新 ${res.updatedCount}件（学校自動登録 ${res.schoolsCreated}校 / 自動一致 ${res.autoMatchedCount}件）`,
+      );
+      await loadData();
+    } catch (e: unknown) {
+      showToast('error', e instanceof Error ? e.message : '再名寄せに失敗しました');
+    } finally {
+      setSaving(false);
+    }
+  }, [fiscalYear, loadData, saving, showToast]);
+
   // キーボードショートカット: ↑/↓ で行移動、Ctrl+Enter（または非入力時 Enter）で承認→次行
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -604,6 +621,16 @@ export function ReviewScreen({
               </option>
             ))}
           </select>
+
+          <button
+            type="button"
+            onClick={handleReconcile}
+            disabled={saving || loading}
+            className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-50 text-xs font-medium"
+            title="未承認伝票の学校自動登録・名簿との再名寄せを実行"
+          >
+            再名寄せ
+          </button>
 
           <button
             type="button"
