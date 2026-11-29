@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AppConfig,
   ApprovePaymentInput,
+  ExcelExportColumn,
   IngestPageInput,
   PaymentStatus,
   School,
@@ -74,9 +75,13 @@ contextBridge.exposeInMainWorld('electron', {
     ipcRenderer.invoke('ledger:school-detail', payload),
   readPdfBytes: (relPath: string) => ipcRenderer.invoke('pdf:read-bytes', relPath),
 
-  // Ver2.0 Excel出力・バックアップ（Phase 4）
-  exportSchoolExcel: (payload: { schoolId: number; fiscalYear?: number; outputPath?: string }) =>
-    ipcRenderer.invoke('excel:export-school', payload),
+  // Ver2.0 Excelシート出力・バックアップ（Phase 4）
+  exportSchoolExcel: (payload: {
+    schoolId: number;
+    fiscalYear?: number;
+    outputPath?: string;
+    columns?: ExcelExportColumn[];
+  }) => ipcRenderer.invoke('excel:export-school', payload),
   createBackup: () => ipcRenderer.invoke('backup:create'),
   listBackups: () => ipcRenderer.invoke('backup:list'),
   restoreBackup: (payload?: { backupDir?: string }) => ipcRenderer.invoke('backup:restore', payload),

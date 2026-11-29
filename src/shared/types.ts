@@ -70,7 +70,18 @@ export interface StudentPaymentSummary {
   payment_memos: string | null;
 }
 
-/** Excel出力に追加できるオプション列 */
+/** Excelシート基本出力列 */
+export type ExcelBaseColumn =
+  | 'attendance_no'
+  | 'student_name'
+  | 'expected_amount'
+  | 'total_paid'
+  | 'diff_amount'
+  | 'payment_status'
+  | 'latest_payment_date'
+  | 'memo';
+
+/** Excelシート出力に追加できるオプション列 */
 export type ExcelExtraColumn =
   | 'kana'
   | 'class_name'
@@ -79,6 +90,9 @@ export type ExcelExtraColumn =
   | 'ocr_name'
   | 'ocr_billed_amount';
 
+/** Excelシート出力列（基本列＋追加列） */
+export type ExcelExportColumn = ExcelBaseColumn | ExcelExtraColumn;
+
 /** アプリ全体の設定（app-config.json） */
 export interface AppConfig {
   modelName: string;
@@ -86,7 +100,7 @@ export interface AppConfig {
   dataDir: string;
   /** 作業中の年度（4月始まりの学校年度） */
   fiscalYear: number;
-  /** シンプルExcel出力に追加する列 */
+  /** 互換保持用（現在は出力時に都度選択） */
   excelExtraColumns: ExcelExtraColumn[];
 }
 
@@ -176,7 +190,7 @@ export interface BackupMeta {
   pdfFileCount: number;
 }
 
-/** シンプルExcel出力結果 */
+/** Excelシート出力結果 */
 export interface ExcelExportResult {
   canceled: boolean;
   outputPath?: string;

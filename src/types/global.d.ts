@@ -2,6 +2,7 @@ import type {
   AppConfig,
   ApprovePaymentInput,
   BackupMeta,
+  ExcelExportColumn,
   ExcelExportResult,
   IngestPageInput,
   IngestPageResult,
@@ -112,11 +113,12 @@ declare global {
       }) => Promise<{ school: School | null; summary: StudentPaymentSummary[]; payments: PaymentReviewItem[] }>;
       readPdfBytes: (relPath: string) => Promise<Uint8Array | null>;
 
-      // Ver2.0 Excel出力・バックアップ（Phase 4）
+      // Ver2.0 Excelシート出力・バックアップ（Phase 4）
       exportSchoolExcel: (payload: {
         schoolId: number;
         fiscalYear?: number;
         outputPath?: string;
+        columns?: ExcelExportColumn[];
       }) => Promise<ExcelExportResult>;
       createBackup: () => Promise<BackupMeta>;
       listBackups: () => Promise<BackupMeta[]>;

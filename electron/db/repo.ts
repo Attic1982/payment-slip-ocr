@@ -168,7 +168,7 @@ export function listStudents(db: DB, fiscalYear: number, schoolId: number): Stud
     .all(fiscalYear, schoolId) as unknown as Student[];
 }
 
-/** 名寄せ用の名簿（振込予定額は 生徒 → 学校既定 の順で解決） */
+/** 氏名照合用の名簿（振込予定額は 生徒 → 学校既定 の順で解決） */
 export function getRoster(db: DB, fiscalYear: number, schoolId: number): RosterStudent[] {
   return db
     .prepare(

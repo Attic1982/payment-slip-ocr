@@ -44,6 +44,7 @@ import { todayYmd } from '../src/shared/dateParse';
 import type {
   AppConfig,
   ApprovePaymentInput,
+  ExcelExportColumn,
   IngestPageInput,
   PaymentStatus,
   School,
@@ -459,12 +460,15 @@ ipcMain.handle('pdf:read-bytes', async (_event, relPath: string) => {
 });
 
 // ==================================================================
-// IPC Handlers: シンプルExcel出力・バックアップ（Phase 4）
+// IPC Handlers: Excelシート出力・バックアップ（Phase 4）
 // ==================================================================
 
 ipcMain.handle(
   'excel:export-school',
-  async (_event, payload: { schoolId: number; fiscalYear?: number; outputPath?: string }) => {
+  async (
+    _event,
+    payload: { schoolId: number; fiscalYear?: number; outputPath?: string; columns?: ExcelExportColumn[] },
+  ) => {
     const cfg = loadAppConfig(appConfigPath);
     const fy = payload.fiscalYear ?? cfg.fiscalYear;
     const currentDb = getDb();
@@ -479,7 +483,7 @@ ipcMain.handle(
       const safeSchoolName = school.name.replace(/[<>:"/\\|?*]/gu, '_');
       const defaultName = `${fy}年度_${safeSchoolName}_入金台帳_${todayYmd().replace(/-/gu, '')}.xlsx`;
       const res = await dialog.showSaveDialog(mainWindow, {
-        title: 'シンプルExcelを保存',
+        title: 'Excelシートを保存',
         defaultPath: defaultName,
         filters: [{ name: 'Excel ブック (*.xlsx)', extensions: ['xlsx'] }],
       });
@@ -493,7 +497,7 @@ ipcMain.handle(
       currentDb,
       fy,
       payload.schoolId,
-      cfg.excelExtraColumns,
+      payload.columns ?? [],
       targetPath,
     );
     return { canceled: false, ...exported };

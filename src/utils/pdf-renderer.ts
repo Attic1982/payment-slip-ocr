@@ -3,7 +3,7 @@
 /**
  * pdfjs-dist を使ったPDFレンダリング・Ver2.0取込パイプライン（レンダラー側）
  */
-import { cropAmountCombined, cropRedBox, redactAddressArea } from './image-processor';
+import { cropAmountCombined, cropRedBox } from './image-processor';
 import { matchSchool, type SchoolEntry } from '@/shared/matching';
 import { DEFAULT_LAYOUT_TEMPLATE, type SchoolTemplateRecord } from '@/shared/template';
 import type { IngestPageResult, OcrPageItem } from '@/shared/types';
@@ -90,7 +90,7 @@ export interface IngestFileOptions {
 }
 
 /**
- * 1つのPDFファイルを保存 → 全ページOCR解析 → クロップ画像生成 → 名寄せ＆DB登録まで一括実行する
+ * 1つのPDFファイルを保存 → 全ページOCR解析 → クロップ画像生成 → 氏名照合＆DB登録まで一括実行する
  */
 export async function processPdfFileForIngest(
   fileName: string,
@@ -136,10 +136,10 @@ export async function processPdfFileForIngest(
     try {
       const canvas = await renderPdfPageToCanvas(pdfDoc, pageNo, 3.0);
       const initialLayout = forcedTemplate?.layout ?? DEFAULT_LAYOUT_TEMPLATE;
-      const redactedDataUrl = redactAddressArea(canvas, initialLayout);
+      const pageImageDataUrl = canvas.toDataURL('image/jpeg', 0.85);
 
       const ocrRaw = await window.electron.analyzeImage(
-        redactedDataUrl,
+        pageImageDataUrl,
         forcedTemplate?.ocr_hint ?? null,
       );
       if (!Array.isArray(ocrRaw)) {
@@ -191,10 +191,9 @@ export async function processPdfFileForIngest(
           if (tpl) {
             effectiveTemplate = tpl;
             const first = items[0];
-            // 主要項目に欠落がある場合は専用レイアウトとヒントで再OCR
+            // 主要項目に欠落がある場合は専用レイアウトのガイド付きで再OCR
             if (!first.name || first.actualPaidAmount === null || !first.paymentDate) {
-              const retryImg = redactAddressArea(canvas, tpl.layout);
-              const retryRaw = await window.electron.analyzeImage(retryImg, tpl.ocr_hint);
+              const retryRaw = await window.electron.analyzeImage(pageImageDataUrl, tpl.ocr_hint);
               if (Array.isArray(retryRaw) && retryRaw.length > 0) {
                 items = retryRaw;
               }

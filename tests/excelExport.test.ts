@@ -308,4 +308,20 @@ describe('excelExport', () => {
     expect(long2.length).toBeLessThanOrEqual(31);
     expect(long1).not.toBe(long2);
   });
+
+  it('出力時に任意の列だけを都度選択して書き出すと列ズレせず書式・色分けも適用される', async () => {
+    const { workbook } = await buildSchoolExcelWorkbook(db, 2026, schoolId, [
+      'attendance_no',
+      'student_name',
+      'payment_status',
+      'kana',
+    ]);
+
+    const c1 = workbook.getWorksheet('1組')!;
+    expect(c1.getRow(1).values).toEqual([undefined, '出席番号', '生徒氏名', 'ステータス', 'ふりがな']);
+    expect(c1.getRow(2).values).toEqual([undefined, 1, '東 虎次郎', '入金済', 'あずま こじろう']);
+    // 3列目がステータスなので薄緑の塗りつぶしが付いていること
+    const statusCell = c1.getRow(2).getCell(3);
+    expect(statusCell.fill).toMatchObject({ fgColor: { argb: 'FFD1FAE5' } });
+  });
 });

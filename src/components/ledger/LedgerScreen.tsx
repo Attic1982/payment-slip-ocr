@@ -11,7 +11,14 @@ import {
   CheckCircle2,
   FolderOpen,
 } from 'lucide-react';
-import type { PaymentReviewItem, School, SchoolProgress, StudentPaymentSummary } from '@/shared/types';
+import type {
+  ExcelExportColumn,
+  PaymentReviewItem,
+  School,
+  SchoolProgress,
+  StudentPaymentSummary,
+} from '@/shared/types';
+import { ExcelExportModal } from './ExcelExportModal';
 
 interface LedgerScreenProps {
   fiscalYear: number;
@@ -31,6 +38,7 @@ export function LedgerScreen({ fiscalYear, onExportExcel }: LedgerScreenProps) {
   const [detailRows, setDetailRows] = useState<StudentPaymentSummary[]>([]);
   const [detailPayments, setDetailPayments] = useState<PaymentReviewItem[]>([]);
   const [activeClass, setActiveClass] = useState<string>('ALL');
+  const [showExportModal, setShowExportModal] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [detailNotice, setDetailNotice] = useState<{
     type: 'success' | 'error';
@@ -113,29 +121,36 @@ export function LedgerScreen({ fiscalYear, onExportExcel }: LedgerScreenProps) {
     [detailRows, activeClass],
   );
 
-  const handleExportClick = async () => {
+  const handleExportClick = () => {
     if (!detailSchool || exporting) return;
     if (onExportExcel) {
       onExportExcel(detailSchool);
       return;
     }
-    if (!window.electron) return;
+    setShowExportModal(true);
+  };
+
+  const handleConfirmExport = async (columns: ExcelExportColumn[]) => {
+    if (!detailSchool || exporting || !window.electron) return;
     setExporting(true);
     try {
       const res = await window.electron.exportSchoolExcel({
         schoolId: detailSchool.id,
         fiscalYear,
+        columns,
       });
       if (res.canceled || !res.outputPath) return;
+      setShowExportModal(false);
       setDetailNotice({
         type: 'success',
-        text: `Excelを書き出しました（${res.sheetCount ?? 0}シート / ${res.studentCount ?? 0}名）: ${res.outputPath}`,
+        text: `Excelシートを書き出しました（${res.sheetCount ?? 0}シート / ${res.studentCount ?? 0}名）: ${res.outputPath}`,
         outputPath: res.outputPath,
       });
     } catch (e: unknown) {
+      setShowExportModal(false);
       setDetailNotice({
         type: 'error',
-        text: e instanceof Error ? e.message : 'Excel書き出しに失敗しました',
+        text: e instanceof Error ? e.message : 'Excelシート書き出しに失敗しました',
       });
     } finally {
       setExporting(false);
@@ -194,7 +209,7 @@ export function LedgerScreen({ fiscalYear, onExportExcel }: LedgerScreenProps) {
               className="px-3.5 py-2 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
             >
               <FileSpreadsheet className="w-4 h-4" />
-              {exporting ? '書き出し中...' : 'シンプルExcel書き出し'}
+              {exporting ? '書き出し中...' : 'Excelシート書き出し'}
             </button>
           </div>
         </div>
@@ -381,6 +396,15 @@ export function LedgerScreen({ fiscalYear, onExportExcel }: LedgerScreenProps) {
           </table>
           )}
         </div>
+
+        {showExportModal && detailSchool && (
+          <ExcelExportModal
+            schoolName={detailSchool.name}
+            exporting={exporting}
+            onClose={() => setShowExportModal(false)}
+            onConfirm={handleConfirmExport}
+          />
+        )}
       </div>
     );
   }

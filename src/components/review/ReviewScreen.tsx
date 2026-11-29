@@ -463,11 +463,11 @@ export function ReviewScreen({
       const res = await window.electron.reconcilePayments(fiscalYear);
       showToast(
         'success',
-        `再名寄せ完了：更新 ${res.updatedCount}件（学校自動登録 ${res.schoolsCreated}校 / 自動一致 ${res.autoMatchedCount}件）`,
+        `氏名再照合完了：更新 ${res.updatedCount}件（学校自動登録 ${res.schoolsCreated}校 / 自動一致 ${res.autoMatchedCount}件）`,
       );
       await loadData();
     } catch (e: unknown) {
-      showToast('error', e instanceof Error ? e.message : '再名寄せに失敗しました');
+      showToast('error', e instanceof Error ? e.message : '氏名再照合に失敗しました');
     } finally {
       setSaving(false);
     }
@@ -563,7 +563,7 @@ export function ReviewScreen({
                   振込用紙PDFをドラッグ＆ドロップ（複数日分まとめ読込対応）
                 </div>
                 <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2 mt-0.5">
-                  <span>住所・電話番号を黒塗りしてAI解析・自動名寄せします</span>
+                  <span>振込用紙PDFをAI解析して自動氏名照合します</span>
                   {templates.length > 0 && (
                     <span
                       onClick={(e) => e.stopPropagation()}
@@ -691,9 +691,9 @@ export function ReviewScreen({
             onClick={handleReconcile}
             disabled={saving || loading}
             className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-50 text-xs font-medium"
-            title="未承認伝票の学校自動登録・名簿との再名寄せを実行"
+            title="未承認伝票の学校自動登録・名簿との氏名再照合を実行"
           >
-            再名寄せ
+            氏名再照合
           </button>
 
           <button

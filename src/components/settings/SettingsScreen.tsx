@@ -13,7 +13,7 @@ import {
   RotateCcw,
   LayoutTemplate,
 } from 'lucide-react';
-import type { AppConfig, BackupMeta, ExcelExtraColumn, School } from '@/shared/types';
+import type { AppConfig, BackupMeta, School } from '@/shared/types';
 import type { SchoolTemplateRecord } from '@/shared/template';
 import type { RosterImportResult } from '@/types/global';
 import { TemplateEditorModal } from './TemplateEditorModal';
@@ -25,15 +25,6 @@ interface SettingsScreenProps {
   onConfigUpdated: () => Promise<void>;
 }
 
-const EXTRA_COLUMN_OPTIONS: { id: ExcelExtraColumn; label: string }[] = [
-  { id: 'kana', label: 'ふりがな' },
-  { id: 'class_name', label: 'クラス名' },
-  { id: 'payment_count', label: '入金回数' },
-  { id: 'student_memo', label: '生徒備考' },
-  { id: 'ocr_name', label: 'OCR読取氏名' },
-  { id: 'ocr_billed_amount', label: 'OCR請求額' },
-];
-
 export function SettingsScreen({
   config,
   resolvedDataDir,
@@ -42,7 +33,6 @@ export function SettingsScreen({
 }: SettingsScreenProps) {
   const [fiscalYear, setFiscalYear] = useState(config.fiscalYear);
   const [modelName, setModelName] = useState(config.modelName);
-  const [extraColumns, setExtraColumns] = useState<ExcelExtraColumn[]>(config.excelExtraColumns);
 
   const [schools, setSchools] = useState<School[]>([]);
   const [schoolDrafts, setSchoolDrafts] = useState<
@@ -70,7 +60,6 @@ export function SettingsScreen({
   useEffect(() => {
     setFiscalYear(config.fiscalYear);
     setModelName(config.modelName);
-    setExtraColumns(config.excelExtraColumns);
   }, [config]);
 
   const loadSchools = useCallback(async () => {
@@ -155,7 +144,6 @@ export function SettingsScreen({
     await window.electron.updateConfig({
       fiscalYear,
       modelName: modelName.trim() || config.modelName,
-      excelExtraColumns: extraColumns,
     });
     await onConfigUpdated();
     showMsg('success', '設定を保存しました');
@@ -222,12 +210,6 @@ export function SettingsScreen({
       showMsg('error', res.error ?? '保存に失敗しました');
     }
     e.target.value = '';
-  };
-
-  const toggleExtraCol = (id: ExcelExtraColumn) => {
-    setExtraColumns((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
   };
 
   return (
@@ -423,9 +405,9 @@ export function SettingsScreen({
         )}
       </section>
 
-      {/* 3. 年度・AI・Excel追加列設定 */}
+      {/* 3. 年度・AI設定 */}
       <section className="bg-white rounded-lg border border-slate-200 p-4 space-y-4">
-        <h3 className="text-sm font-bold text-slate-800">基本設定（年度・Vertex AI・Excel出力列）</h3>
+        <h3 className="text-sm font-bold text-slate-800">基本設定（年度・Vertex AI）</h3>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
           <div>
@@ -451,26 +433,6 @@ export function SettingsScreen({
               placeholder="gemini-2.5-flash"
               className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 font-mono"
             />
-          </div>
-        </div>
-
-        {/* Excel追加列 */}
-        <div>
-          <div className="text-[11px] font-semibold text-slate-600 mb-1.5">
-            シンプルExcelに追加出力する列（基本8列に加えて出力）
-          </div>
-          <div className="flex flex-wrap gap-3 text-xs">
-            {EXTRA_COLUMN_OPTIONS.map((opt) => (
-              <label key={opt.id} className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={extraColumns.includes(opt.id)}
-                  onChange={() => toggleExtraCol(opt.id)}
-                  className="rounded"
-                />
-                <span>{opt.label}</span>
-              </label>
-            ))}
           </div>
         </div>
 

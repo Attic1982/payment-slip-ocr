@@ -40,13 +40,13 @@ describe('school layout templates', () => {
       schoolId,
       layout: {
         ...DEFAULT_LAYOUT_TEMPLATE,
-        redactPhone: { x: 0.05, y: 0.72, w: 0.4, h: 0.06 },
+        cropName: { x: 0.04, y: 0.28, w: 0.65, h: 0.5 },
       },
       sampleImageDataUrl: DUMMY_JPEG,
     });
 
     expect(saved.school_id).toBe(schoolId);
-    expect(saved.layout.redactPhone.y).toBe(0.72);
+    expect(saved.layout.cropName.y).toBe(0.28);
     expect(saved.sample_image_path).toBe('templates/S001.jpg');
     expect(saved.ocr_hint).toContain('取扱年月日');
     expect(fs.existsSync(path.join(dataDir, 'templates/S001.jpg'))).toBe(true);
@@ -63,14 +63,10 @@ describe('school layout templates', () => {
   it('parseDetectedLayoutText は 0〜1000 の座標を 0〜1 に変換し欠損項目を補完する', () => {
     const raw = JSON.stringify({
       cropName: [300, 50, 780, 670],
-      redactAddress: [500, 60, 610, 550],
-      redactPhone: [740, 55, 790, 470],
       fieldPaymentDate: [310, 710, 380, 960],
     });
     const layout = parseDetectedLayoutText(raw);
     expect(layout.cropName).toEqual({ x: 0.05, y: 0.3, w: 0.62, h: 0.48 });
-    expect(layout.redactAddress).toEqual({ x: 0.06, y: 0.5, w: 0.49, h: 0.11 });
-    expect(layout.redactPhone).toEqual({ x: 0.055, y: 0.74, w: 0.415, h: 0.05 });
     expect(layout.fieldPaymentDate).toEqual({ x: 0.71, y: 0.31, w: 0.25, h: 0.07 });
     // 未指定項目はデフォルト補完
     expect(layout.cropAmount1).toEqual(DEFAULT_LAYOUT_TEMPLATE.cropAmount1);

@@ -4,10 +4,10 @@
  */
 
 export interface TemplateRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
+  x: number; // 0.0 - 1.0
+  y: number; // 0.0 - 1.0
+  w: number; // 0.0 - 1.0
+  h: number; // 0.0 - 1.0
 }
 
 export interface SchoolLayoutTemplate {
@@ -17,12 +17,6 @@ export interface SchoolLayoutTemplate {
   cropAmount1: TemplateRect;
   /** 実入金額（右下の機械印字）クロップ範囲 */
   cropAmount3: TemplateRect;
-  /** 黒塗り対象：郵便番号・住所欄 */
-  redactAddress: TemplateRect;
-  /** 黒塗り対象：ご連絡先電話番号欄 */
-  redactPhone: TemplateRect;
-  /** AI送信用のみ追加黒塗り：依頼人名（保護者名）欄 */
-  redactPayerName?: TemplateRect;
   /** AI向け位置ヒント：学校名 */
   fieldSchool?: TemplateRect;
   /** AI向け位置ヒント：クラス */
@@ -47,9 +41,6 @@ export const DEFAULT_LAYOUT_TEMPLATE: SchoolLayoutTemplate = {
   cropName: { x: 0.050, y: 0.296, w: 0.622, h: 0.488 },
   cropAmount1: { x: 0.530, y: 0.120, w: 0.180, h: 0.080 },
   cropAmount3: { x: 0.850, y: 0.670, w: 0.110, h: 0.060 },
-  redactAddress: { x: 0.060, y: 0.495, w: 0.495, h: 0.118 },
-  redactPhone: { x: 0.055, y: 0.740, w: 0.415, h: 0.048 },
-  redactPayerName: { x: 0.060, y: 0.625, w: 0.405, h: 0.105 },
   fieldSchool: { x: 0.220, y: 0.295, w: 0.260, h: 0.055 },
   fieldClass: { x: 0.065, y: 0.415, w: 0.100, h: 0.065 },
   fieldStudentName: { x: 0.210, y: 0.415, w: 0.260, h: 0.065 },
@@ -79,9 +70,6 @@ export function mergeWithDefaultTemplate(partial?: Partial<SchoolLayoutTemplate>
     cropName: clampRect(partial?.cropName, d.cropName),
     cropAmount1: clampRect(partial?.cropAmount1, d.cropAmount1),
     cropAmount3: clampRect(partial?.cropAmount3, d.cropAmount3),
-    redactAddress: clampRect(partial?.redactAddress, d.redactAddress),
-    redactPhone: clampRect(partial?.redactPhone, d.redactPhone),
-    redactPayerName: partial?.redactPayerName ? clampRect(partial.redactPayerName, d.redactPayerName!) : { ...d.redactPayerName! },
     fieldSchool: partial?.fieldSchool ? clampRect(partial.fieldSchool, d.fieldSchool!) : { ...d.fieldSchool! },
     fieldClass: partial?.fieldClass ? clampRect(partial.fieldClass, d.fieldClass!) : { ...d.fieldClass! },
     fieldStudentName: partial?.fieldStudentName ? clampRect(partial.fieldStudentName, d.fieldStudentName!) : { ...d.fieldStudentName! },

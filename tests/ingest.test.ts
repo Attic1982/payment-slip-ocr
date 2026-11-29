@@ -288,7 +288,7 @@ describe('ingest pipeline', () => {
     expect(afterSchool.crop_name_path).toBe(`images/2026/S003/${pid}_name.jpg`);
     expect(fs.existsSync(path.join(dataDir, `images/2026/S003/${pid}_name.jpg`))).toBe(true);
 
-    // その後、学校に既定金額と名簿を登録して再名寄せすると AUTO_MATCH になる
+    // その後、学校に既定金額と名簿を登録して氏名再照合すると AUTO_MATCH になる
     updateSchool(db, afterSchool.school_id!, { default_amount: 8360 });
     const sid = upsertStudent(db, {
       fiscal_year: 2026,

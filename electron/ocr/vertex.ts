@@ -35,7 +35,8 @@ export const OCR_SYSTEM_INSTRUCTION = `あなたは学校の集金管理を行�
    - 読み取れない場合は空文字列を出力すること。
 
 3. name: 児童/生徒の氏名。
-   - 依頼人欄や通信欄に手書きされた名前を読み取ること。
+   - 必ず上段の「生徒名」欄に手書きされた児童/生徒の氏名を最優先で読み取ること（下段の「おなまえ（ご依頼人）」欄に書かれた保護者名と混同しないこと）。
+   - 生徒名欄が空欄の場合のみ、ご依頼人欄の氏名を読み取ること。
 
 4. transferAmount (請求額):
    - 【読み取り箇所】用紙の中央付近にある「金額」欄に手書きまたは印字されている数値。
@@ -132,9 +133,6 @@ const LAYOUT_DETECT_INSTRUCTION = `あなたは日本の払込取扱票（振込
 - cropName: 検品表示用に「学校名・組/生徒名・住所欄・依頼人名欄・連絡先電話番号欄」をすべて含む左下の通信欄〜ご依頼人欄全体の枠
 - cropAmount1: 上部中央右にある「金額」枠（請求額）
 - cropAmount3: 右下の機械印字の数字列（例: 00000008360）
-- redactAddress: 「〒郵便番号」と「おところ（住所）」の記入領域全体（上の生徒名や下の依頼人名には被らない範囲）
-- redactPhone: 「ご連絡先電話番号」の記入領域（上の依頼人名には被らない範囲）
-- redactPayerName: 「おなまえ（依頼人名/保護者名）」の記入領域
 - fieldSchool: 学校名が印字されている領域
 - fieldClass: クラス・組名の記入欄
 - fieldStudentName: 児童・生徒氏名の記入欄
@@ -145,9 +143,6 @@ const LAYOUT_DETECT_INSTRUCTION = `あなたは日本の払込取扱票（振込
   "cropName": [ymin, xmin, ymax, xmax],
   "cropAmount1": [ymin, xmin, ymax, xmax],
   "cropAmount3": [ymin, xmin, ymax, xmax],
-  "redactAddress": [ymin, xmin, ymax, xmax],
-  "redactPhone": [ymin, xmin, ymax, xmax],
-  "redactPayerName": [ymin, xmin, ymax, xmax],
   "fieldSchool": [ymin, xmin, ymax, xmax],
   "fieldClass": [ymin, xmin, ymax, xmax],
   "fieldStudentName": [ymin, xmin, ymax, xmax],
@@ -176,9 +171,6 @@ export function parseDetectedLayoutText(text: string): SchoolLayoutTemplate {
     cropName: box1000ToRect(raw.cropName) ?? DEFAULT_LAYOUT_TEMPLATE.cropName,
     cropAmount1: box1000ToRect(raw.cropAmount1) ?? DEFAULT_LAYOUT_TEMPLATE.cropAmount1,
     cropAmount3: box1000ToRect(raw.cropAmount3) ?? DEFAULT_LAYOUT_TEMPLATE.cropAmount3,
-    redactAddress: box1000ToRect(raw.redactAddress) ?? DEFAULT_LAYOUT_TEMPLATE.redactAddress,
-    redactPhone: box1000ToRect(raw.redactPhone) ?? DEFAULT_LAYOUT_TEMPLATE.redactPhone,
-    redactPayerName: box1000ToRect(raw.redactPayerName) ?? DEFAULT_LAYOUT_TEMPLATE.redactPayerName,
     fieldSchool: box1000ToRect(raw.fieldSchool) ?? DEFAULT_LAYOUT_TEMPLATE.fieldSchool,
     fieldClass: box1000ToRect(raw.fieldClass) ?? DEFAULT_LAYOUT_TEMPLATE.fieldClass,
     fieldStudentName: box1000ToRect(raw.fieldStudentName) ?? DEFAULT_LAYOUT_TEMPLATE.fieldStudentName,

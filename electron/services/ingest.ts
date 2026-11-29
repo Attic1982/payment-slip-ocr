@@ -1,7 +1,7 @@
 /**
  * OCR 取込パイプライン
  *   - 元PDFを data/pdfs/{年度}/{取込日YYYYMMDD}/{元ファイル名} に保存
- *   - 1ページ分のOCR結果に対して学校特定 → 3段階名寄せ → ステータス判定
+ *   - 1ページ分のOCR結果に対して学校特定 → 3段階氏名照合 → ステータス判定
  *   - payments レコード登録 & クロップ画像を data/images/{年度}/{学校コード|_unassigned}/ に保存
  *   - 学校変更時にクロップ画像を該当学校フォルダへ移動
  */
@@ -94,7 +94,7 @@ function saveCropImage(
 }
 
 /**
- * 1ページ分のOCR結果を名寄せし、payments へ登録してクロップ画像を保存する。
+ * 1ページ分のOCR結果を氏名照合し、payments へ登録してクロップ画像を保存する。
  */
 export function ingestPaymentPage(
   db: DB,
@@ -234,7 +234,7 @@ export function movePaymentImagesToSchool(
 }
 
 /**
- * 未承認伝票（NEEDS_REVIEW / AUTO_MATCH）を現在の学校マスタ・名簿・別名辞書で再名寄せする。
+ * 未承認伝票（NEEDS_REVIEW / AUTO_MATCH）を現在の学校マスタ・名簿・別名辞書で氏名再照合する。
  * - school_id が未特定の伝票は ocr_school_name から自動登録・紐づけ＆画像移動を行う。
  * - 名簿が後から取り込まれた場合も生徒紐づけ・ステータスを最新化する。
  */

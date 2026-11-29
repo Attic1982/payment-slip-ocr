@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Sparkles, Upload, X, Trash2, Save, Eye, EyeOff } from 'lucide-react';
+import { Sparkles, Upload, X, Trash2, Save } from 'lucide-react';
 import type { School } from '@/shared/types';
 import {
   buildLayoutOcrHint,
@@ -19,14 +19,11 @@ const FIELD_META: {
   key: RectFieldKey;
   label: string;
   color: string;
-  group: 'crop' | 'redact' | 'hint';
+  group: 'crop' | 'hint';
 }[] = [
   { key: 'cropName', label: '氏名欄クロップ（検品表示）', color: '#2563eb', group: 'crop' },
   { key: 'cropAmount1', label: '請求額（上部金額欄）', color: '#059669', group: 'crop' },
   { key: 'cropAmount3', label: '実入金額（右下機械印字）', color: '#10b981', group: 'crop' },
-  { key: 'redactAddress', label: '住所黒塗り範囲', color: '#dc2626', group: 'redact' },
-  { key: 'redactPhone', label: '電話番号黒塗り範囲', color: '#ea580c', group: 'redact' },
-  { key: 'redactPayerName', label: '依頼人名黒塗り（AI送信時のみ）', color: '#9333ea', group: 'redact' },
   { key: 'fieldSchool', label: '学校名位置ヒント', color: '#0284c7', group: 'hint' },
   { key: 'fieldClass', label: 'クラス位置ヒント', color: '#0891b2', group: 'hint' },
   { key: 'fieldStudentName', label: '生徒氏名位置ヒント', color: '#4f46e5', group: 'hint' },
@@ -53,8 +50,7 @@ export function TemplateEditorModal({
     existing?.ocr_hint ?? buildLayoutOcrHint(DEFAULT_LAYOUT_TEMPLATE),
   );
   const [newSampleDataUrl, setNewSampleDataUrl] = useState<string | null>(null);
-  const [selectedField, setSelectedField] = useState<RectFieldKey>('redactAddress');
-  const [showMaskedPreview, setShowMaskedPreview] = useState(false);
+  const [selectedField, setSelectedField] = useState<RectFieldKey>('cropName');
   const [detecting, setDetecting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -218,7 +214,7 @@ export function TemplateEditorModal({
               振込用紙レイアウト設定：{school.school_code} {school.name}
             </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              学校の振込用紙サンプル（PDF/画像）を読み込み、AI自動検出またはドラッグで黒塗り・項目位置を設定できます
+              学校の振込用紙サンプル（PDF/画像）を読み込み、AI自動検出またはドラッグで各項目位置と切り抜き範囲を設定できます
             </p>
           </div>
           <button
@@ -265,15 +261,6 @@ export function TemplateEditorModal({
                   {detecting ? 'AI検出中...' : 'AIで項目位置を自動検出'}
                 </button>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setShowMaskedPreview((v) => !v)}
-                className="px-2.5 py-1 rounded bg-slate-700 hover:bg-slate-600 text-slate-100 flex items-center gap-1"
-              >
-                {showMaskedPreview ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                {showMaskedPreview ? '枠表示に戻す' : '黒塗り結果を確認'}
-              </button>
             </div>
 
             <div className="flex-1 overflow-auto p-3 flex items-center justify-center">
@@ -304,62 +291,35 @@ export function TemplateEditorModal({
                     preserveAspectRatio="none"
                     className="absolute inset-0 w-full h-full pointer-events-none"
                   >
-                    {showMaskedPreview ? (
-                      <>
-                        {[layout.redactAddress, layout.redactPhone].map((r, i) => (
-                          <rect
-                            key={i}
-                            x={r.x * 1000}
-                            y={r.y * 1000}
-                            width={r.w * 1000}
-                            height={r.h * 1000}
-                            fill="#000000"
-                          />
-                        ))}
+                    {FIELD_META.map((meta) => {
+                      const r = layout[meta.key];
+                      if (!r) return null;
+                      const isSel = meta.key === selectedField;
+                      return (
                         <rect
-                          x={layout.cropName.x * 1000}
-                          y={layout.cropName.y * 1000}
-                          width={layout.cropName.w * 1000}
-                          height={layout.cropName.h * 1000}
-                          fill="none"
-                          stroke="#3b82f6"
-                          strokeWidth="4"
-                          strokeDasharray="10 6"
+                          key={meta.key}
+                          x={r.x * 1000}
+                          y={r.y * 1000}
+                          width={r.w * 1000}
+                          height={r.h * 1000}
+                          fill={meta.color}
+                          fillOpacity={isSel ? 0.25 : 0.08}
+                          stroke={meta.color}
+                          strokeWidth={isSel ? 5 : 2}
                         />
-                      </>
-                    ) : (
-                      <>
-                        {FIELD_META.map((meta) => {
-                          const r = layout[meta.key];
-                          if (!r) return null;
-                          const isSel = meta.key === selectedField;
-                          return (
-                            <rect
-                              key={meta.key}
-                              x={r.x * 1000}
-                              y={r.y * 1000}
-                              width={r.w * 1000}
-                              height={r.h * 1000}
-                              fill={meta.color}
-                              fillOpacity={isSel ? 0.25 : 0.08}
-                              stroke={meta.color}
-                              strokeWidth={isSel ? 5 : 2}
-                            />
-                          );
-                        })}
-                        {dragStart && dragCurrent && (
-                          <rect
-                            x={Math.min(dragStart.x, dragCurrent.x) * 1000}
-                            y={Math.min(dragStart.y, dragCurrent.y) * 1000}
-                            width={Math.abs(dragCurrent.x - dragStart.x) * 1000}
-                            height={Math.abs(dragCurrent.y - dragStart.y) * 1000}
-                            fill="#facc15"
-                            fillOpacity={0.25}
-                            stroke="#facc15"
-                            strokeWidth="4"
-                          />
-                        )}
-                      </>
+                      );
+                    })}
+                    {dragStart && dragCurrent && (
+                      <rect
+                        x={Math.min(dragStart.x, dragCurrent.x) * 1000}
+                        y={Math.min(dragStart.y, dragCurrent.y) * 1000}
+                        width={Math.abs(dragCurrent.x - dragStart.x) * 1000}
+                        height={Math.abs(dragCurrent.y - dragStart.y) * 1000}
+                        fill="#facc15"
+                        fillOpacity={0.25}
+                        stroke="#facc15"
+                        strokeWidth="4"
+                      />
                     )}
                   </svg>
                 </div>

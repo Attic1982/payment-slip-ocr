@@ -1,18 +1,43 @@
 /**
- * シンプルExcel出力（画像なし・軽量テキストデータ）
+ * Excelシート出力（画像なし・軽量テキストデータ）
  *
  * シート構成:
  *   1. 「集計」シート: クラス別の対象人数、入金済、未納、過不足件数、入金率（＋合計行）
  *   2. クラス別シート（class_order 順）:
- *      基本8列: 出席番号 / 生徒氏名 / 振込予定額 / 実際の振込額 / 差額 / ステータス / 振込日 / 備考
- *      ＋ 設定で選ばれた追加列（ふりがな / クラス名 / 入金回数 / 生徒備考 / OCR読取氏名 / OCR請求額）
+ *      出力時に選択された列（既定は基本8列）を出力
  */
 import fs from 'fs';
 import path from 'path';
 import ExcelJS from 'exceljs';
 import type { DB } from '../db/connection';
 import { getSchool, getStudentSummary } from '../db/repo';
-import type { ExcelExtraColumn, StudentPaymentSummary } from '../../src/shared/types';
+import type {
+  ExcelBaseColumn,
+  ExcelExportColumn,
+  ExcelExtraColumn,
+  StudentPaymentSummary,
+} from '../../src/shared/types';
+
+export const DEFAULT_EXCEL_COLUMNS: ExcelBaseColumn[] = [
+  'attendance_no',
+  'student_name',
+  'expected_amount',
+  'total_paid',
+  'diff_amount',
+  'payment_status',
+  'latest_payment_date',
+  'memo',
+];
+
+const BASE_COLUMN_SET: ReadonlySet<string> = new Set<ExcelBaseColumn>(DEFAULT_EXCEL_COLUMNS);
+const EXTRA_COLUMN_SET: ReadonlySet<string> = new Set<ExcelExtraColumn>([
+  'kana',
+  'class_name',
+  'payment_count',
+  'student_memo',
+  'ocr_name',
+  'ocr_billed_amount',
+]);
 
 interface ExtraPaymentMeta {
   ocr_names: string | null;
@@ -71,16 +96,65 @@ export function makeSafeSheetName(raw: string, usedNames: Set<string>): string {
   return candidate;
 }
 
-const EXTRA_COLUMN_DEF: Record<
-  ExcelExtraColumn,
-  {
-    header: string;
-    width: number;
-    numFmt?: string;
-    alignment?: Partial<ExcelJS.Alignment>;
-    getValue: (row: StudentPaymentSummary, meta?: ExtraPaymentMeta) => string | number | null;
-  }
-> = {
+interface ColumnDef {
+  header: string;
+  width: number;
+  numFmt?: string;
+  alignment?: Partial<ExcelJS.Alignment>;
+  getValue: (row: StudentPaymentSummary, meta?: ExtraPaymentMeta) => string | number | null;
+}
+
+const EXCEL_COLUMN_DEF: Record<ExcelExportColumn, ColumnDef> = {
+  attendance_no: {
+    header: '出席番号',
+    width: 10,
+    numFmt: '0',
+    alignment: { horizontal: 'right' },
+    getValue: (r) => r.attendance_no,
+  },
+  student_name: {
+    header: '生徒氏名',
+    width: 18,
+    getValue: (r) => r.name,
+  },
+  expected_amount: {
+    header: '振込予定額',
+    width: 14,
+    numFmt: '#,##0',
+    alignment: { horizontal: 'right' },
+    getValue: (r) => r.expected_amount,
+  },
+  total_paid: {
+    header: '実際の振込額',
+    width: 14,
+    numFmt: '#,##0',
+    alignment: { horizontal: 'right' },
+    getValue: (r) => (r.payment_count > 0 ? r.total_paid : null),
+  },
+  diff_amount: {
+    header: '差額',
+    width: 12,
+    numFmt: '+#,##0;-#,##0;0',
+    alignment: { horizontal: 'right' },
+    getValue: (r) => (r.payment_count > 0 && r.expected_amount !== null ? r.diff_amount : null),
+  },
+  payment_status: {
+    header: 'ステータス',
+    width: 13,
+    alignment: { horizontal: 'center' },
+    getValue: (r) => r.payment_status,
+  },
+  latest_payment_date: {
+    header: '振込日',
+    width: 14,
+    alignment: { horizontal: 'center' },
+    getValue: (r) => r.latest_payment_date ?? '',
+  },
+  memo: {
+    header: '備考',
+    width: 28,
+    getValue: (r) => [r.memo, r.payment_memos].filter(Boolean).join(' / '),
+  },
   kana: {
     header: 'ふりがな',
     width: 18,
@@ -117,6 +191,22 @@ const EXTRA_COLUMN_DEF: Record<
   },
 };
 
+/** 引数の配列から実際に出力する列一覧を解決する（全列指定 / 追加列のみ指定の両対応） */
+export function resolveExportColumns(columnsOrExtras?: ExcelExportColumn[]): ExcelExportColumn[] {
+  if (!columnsOrExtras || columnsOrExtras.length === 0) {
+    return [...DEFAULT_EXCEL_COLUMNS];
+  }
+  const valid = columnsOrExtras.filter((c) => c in EXCEL_COLUMN_DEF);
+  if (valid.length === 0) return [...DEFAULT_EXCEL_COLUMNS];
+
+  const hasBase = valid.some((c) => BASE_COLUMN_SET.has(c));
+  if (hasBase) {
+    return valid;
+  }
+  const extras = valid.filter((c) => EXTRA_COLUMN_SET.has(c));
+  return [...DEFAULT_EXCEL_COLUMNS, ...extras];
+}
+
 const THIN_BORDER: Partial<ExcelJS.Borders> = {
   top: { style: 'thin', color: { argb: 'FFD1D5DB' } },
   bottom: { style: 'thin', color: { argb: 'FFD1D5DB' } },
@@ -145,21 +235,22 @@ function applySummaryRowStyle(row: ExcelJS.Row) {
 }
 
 /**
- * 対象学校のシンプルExcelワークブックを構築して返す。
+ * 対象学校のExcelシートワークブックを構築して返す。
  */
 export async function buildSchoolExcelWorkbook(
   db: DB,
   fiscalYear: number,
   schoolId: number,
-  extraColumns: ExcelExtraColumn[] = [],
+  columnsOrExtras: ExcelExportColumn[] = [],
 ): Promise<{ workbook: ExcelJS.Workbook; schoolName: string; studentCount: number; sheetCount: number }> {
   const school = getSchool(db, schoolId);
   if (!school) {
     throw new Error(`学校 ID=${schoolId} が見つかりません`);
   }
 
+  const activeCols = resolveExportColumns(columnsOrExtras);
   const rows = getStudentSummary(db, fiscalYear, schoolId);
-  const needsOcrMeta = extraColumns.includes('ocr_name') || extraColumns.includes('ocr_billed_amount');
+  const needsOcrMeta = activeCols.includes('ocr_name') || activeCols.includes('ocr_billed_amount');
   const ocrMetaMap = needsOcrMeta
     ? getApprovedOcrMetaByStudent(db, fiscalYear, schoolId)
     : new Map<number, ExtraPaymentMeta>();
@@ -288,66 +379,33 @@ export async function buildSchoolExcelWorkbook(
   // =================================================================
   // 2. クラス別シート（class_order 順）
   // =================================================================
-  const baseHeaders = [
-    { header: '出席番号', width: 10 },
-    { header: '生徒氏名', width: 18 },
-    { header: '振込予定額', width: 14 },
-    { header: '実際の振込額', width: 14 },
-    { header: '差額', width: 12 },
-    { header: 'ステータス', width: 13 },
-    { header: '振込日', width: 14 },
-    { header: '備考', width: 28 },
-  ];
-
-  const activeExtras = extraColumns.filter((c) => c in EXTRA_COLUMN_DEF);
-
   for (const g of orderedGroups) {
     const sheetName = makeSafeSheetName(formatClassLabel(g.className), usedSheetNames);
     const ws = wb.addWorksheet(sheetName, {
       views: [{ state: 'frozen', ySplit: 1 }],
     });
 
-    const allCols = [
-      ...baseHeaders,
-      ...activeExtras.map((c) => ({ header: EXTRA_COLUMN_DEF[c].header, width: EXTRA_COLUMN_DEF[c].width })),
-    ];
-    ws.columns = allCols.map((c) => ({ width: c.width }));
+    ws.columns = activeCols.map((c) => ({ width: EXCEL_COLUMN_DEF[c].width }));
 
     const hdr = ws.getRow(1);
-    hdr.values = allCols.map((c) => c.header);
+    hdr.values = activeCols.map((c) => EXCEL_COLUMN_DEF[c].header);
     styleHeaderRow(hdr);
 
     for (const r of g.rows) {
-      const mergedMemo = [r.memo, r.payment_memos].filter(Boolean).join(' / ');
       const meta = ocrMetaMap.get(r.student_id);
-      const baseValues: (string | number | null)[] = [
-        r.attendance_no,
-        r.name,
-        r.expected_amount,
-        r.payment_count > 0 ? r.total_paid : null,
-        r.payment_count > 0 && r.expected_amount !== null ? r.diff_amount : null,
-        r.payment_status,
-        r.latest_payment_date ?? '',
-        mergedMemo,
-      ];
-      const extraValues = activeExtras.map((c) => EXTRA_COLUMN_DEF[c].getValue(r, meta));
-      const row = ws.addRow([...baseValues, ...extraValues]);
+      const values = activeCols.map((c) => EXCEL_COLUMN_DEF[c].getValue(r, meta));
+      const row = ws.addRow(values);
       row.font = { name: 'Meiryo UI', size: 10 };
       row.height = 20;
 
-      row.eachCell({ includeEmpty: true }, (cell, col) => {
+      row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+        const colId = activeCols[colNumber - 1];
+        const def = EXCEL_COLUMN_DEF[colId];
         cell.border = THIN_BORDER;
-        if (col === 1) {
-          cell.alignment = { horizontal: 'right', vertical: 'middle' };
-          cell.numFmt = '0';
-        } else if (col === 3 || col === 4) {
-          cell.alignment = { horizontal: 'right', vertical: 'middle' };
-          cell.numFmt = '#,##0';
-        } else if (col === 5) {
-          cell.alignment = { horizontal: 'right', vertical: 'middle' };
-          cell.numFmt = '+#,##0;-#,##0;0';
-        } else if (col === 6) {
-          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        cell.alignment = { vertical: 'middle', ...(def.alignment ?? {}) };
+        if (def.numFmt) cell.numFmt = def.numFmt;
+
+        if (colId === 'payment_status') {
           if (r.payment_status === '入金済') {
             cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FAE5' } };
             cell.font = { name: 'Meiryo UI', size: 10, bold: true, color: { argb: 'FF065F46' } };
@@ -358,17 +416,11 @@ export async function buildSchoolExcelWorkbook(
             cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
             cell.font = { name: 'Meiryo UI', size: 10, color: { argb: 'FF475569' } };
           }
-        } else if (col === 7) {
-          cell.alignment = { horizontal: 'center', vertical: 'middle' };
-        } else if (col > 8) {
-          const def = EXTRA_COLUMN_DEF[activeExtras[col - 9]];
-          if (def?.numFmt) cell.numFmt = def.numFmt;
-          if (def?.alignment) cell.alignment = { vertical: 'middle', ...def.alignment };
         }
       });
     }
 
-    const lastColLetter = ws.getColumn(allCols.length).letter;
+    const lastColLetter = ws.getColumn(activeCols.length).letter;
     ws.autoFilter = `A1:${lastColLetter}${Math.max(1, g.rows.length + 1)}`;
   }
 
@@ -385,14 +437,14 @@ export async function exportSchoolExcelToFile(
   db: DB,
   fiscalYear: number,
   schoolId: number,
-  extraColumns: ExcelExtraColumn[],
+  columnsOrExtras: ExcelExportColumn[],
   outputPath: string,
 ): Promise<{ outputPath: string; schoolName: string; studentCount: number; sheetCount: number }> {
   const { workbook, schoolName, studentCount, sheetCount } = await buildSchoolExcelWorkbook(
     db,
     fiscalYear,
     schoolId,
-    extraColumns,
+    columnsOrExtras,
   );
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   await workbook.xlsx.writeFile(outputPath);

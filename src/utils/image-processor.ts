@@ -1,20 +1,7 @@
 import {
   DEFAULT_LAYOUT_TEMPLATE,
   type SchoolLayoutTemplate,
-  type TemplateRect,
 } from '@/shared/template';
-
-function fillBlackRects(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  rects: TemplateRect[],
-) {
-  ctx.fillStyle = '#000000';
-  for (const r of rects) {
-    ctx.fillRect(width * r.x, height * r.y, width * r.w, height * r.h);
-  }
-}
 
 function cropRegion(
   canvas: HTMLCanvasElement,
@@ -45,31 +32,13 @@ function cropRegion(
 
 /**
  * 検品リスト用：氏名・通信欄・依頼人名エリアを切り抜く。
- * 個人情報保護のため、住所と電話番号エリアを黒塗りしてからクロップする。
  */
 export function cropRedBox(
   canvas: HTMLCanvasElement,
   template?: SchoolLayoutTemplate | null,
 ): string {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return canvas.toDataURL('image/jpeg', 0.8);
-
-  const layout = template ?? DEFAULT_LAYOUT_TEMPLATE;
-  const width = canvas.width;
-  const height = canvas.height;
-
-  // 元キャンバスを壊さずに黒塗り用キャンバスを作る
-  const maskedCanvas = document.createElement('canvas');
-  maskedCanvas.width = width;
-  maskedCanvas.height = height;
-  const maskedCtx = maskedCanvas.getContext('2d');
-  if (!maskedCtx) return canvas.toDataURL('image/jpeg', 0.8);
-
-  maskedCtx.drawImage(canvas, 0, 0);
-  fillBlackRects(maskedCtx, width, height, [layout.redactAddress, layout.redactPhone]);
-
-  const c = layout.cropName;
-  return cropRegion(maskedCanvas, c.x, c.y, c.w, c.h);
+  const c = (template ?? DEFAULT_LAYOUT_TEMPLATE).cropName;
+  return cropRegion(canvas, c.x, c.y, c.w, c.h);
 }
 
 // Amount 1: Grid (Top Center-Right)
@@ -146,32 +115,4 @@ export function cropAmountCombined(
   outCtx.drawImage(canvas, r3.x, r3.y, r3.w, r3.h, 0, Math.ceil(r1.h) + gap, r3.w, r3.h);
 
   return out.toDataURL('image/jpeg', 0.9);
-}
-
-/**
- * AI送信用：住所・電話番号・依頼人名欄を黒塗りにしたページ画像を生成する。
- */
-export function redactAddressArea(
-  canvas: HTMLCanvasElement,
-  template?: SchoolLayoutTemplate | null,
-): string {
-  const layout = template ?? DEFAULT_LAYOUT_TEMPLATE;
-  const width = canvas.width;
-  const height = canvas.height;
-
-  const redactedCanvas = document.createElement('canvas');
-  redactedCanvas.width = width;
-  redactedCanvas.height = height;
-  const ctx = redactedCanvas.getContext('2d');
-  if (!ctx) return canvas.toDataURL('image/jpeg', 0.8);
-
-  ctx.drawImage(canvas, 0, 0);
-
-  const rects: TemplateRect[] = [layout.redactAddress, layout.redactPhone];
-  if (layout.redactPayerName) {
-    rects.push(layout.redactPayerName);
-  }
-  fillBlackRects(ctx, width, height, rects);
-
-  return redactedCanvas.toDataURL('image/jpeg', 0.8);
 }

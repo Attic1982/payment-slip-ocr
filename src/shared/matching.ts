@@ -1,5 +1,5 @@
 /**
- * 名寄せ（3段階マッチング）とステータス判定
+ * 氏名照合（3段階マッチング）とステータス判定
  */
 import { isSameClass, levenshtein, normalizeName, normalizeSchoolName, schoolCompareKey } from './normalize';
 import type { PaymentStatus } from './types';
