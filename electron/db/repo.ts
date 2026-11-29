@@ -266,6 +266,18 @@ export function getPayment(db: DB, id: number): Payment | undefined {
   return db.prepare('SELECT * FROM payments WHERE id = ?').get(id) as unknown as Payment | undefined;
 }
 
+export function deletePayment(db: DB, id: number): number {
+  const r = db.prepare('DELETE FROM payments WHERE id = ?').run(id);
+  return Number(r.changes);
+}
+
+export function countPaymentsByPdfPath(db: DB, pdfPath: string): number {
+  const r = db.prepare('SELECT COUNT(*) AS n FROM payments WHERE pdf_path = ?').get(pdfPath) as {
+    n: number;
+  };
+  return Number(r.n);
+}
+
 /** 生徒の有効な入金件数（IGNORED 以外）。excludeId は判定対象の伝票自身 */
 export function countActivePayments(db: DB, studentId: number, excludeId?: number): number {
   const r = db

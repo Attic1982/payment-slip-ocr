@@ -27,6 +27,8 @@ import { ingestPaymentPage, reconcilePendingPayments, savePdfToDataDir } from '.
 import {
   approvePayment,
   bulkApproveAutoMatches,
+  deletePendingPayment,
+  deletePendingPayments,
   getReviewSummary,
   holdPayment,
   ignorePayment,
@@ -416,6 +418,14 @@ ipcMain.handle(
 ipcMain.handle('review:ignore', async (_event, payload: { paymentId: number; memo?: string | null }) => {
   ignorePayment(getDb(), payload.paymentId, payload.memo);
   return { success: true };
+});
+
+ipcMain.handle('review:delete', async (_event, payload: { paymentId: number }) => {
+  return deletePendingPayment(getDb(), getCurrentDataDir(), payload.paymentId);
+});
+
+ipcMain.handle('review:bulk-delete', async (_event, payload: { paymentIds: number[] }) => {
+  return deletePendingPayments(getDb(), getCurrentDataDir(), payload.paymentIds);
 });
 
 ipcMain.handle(

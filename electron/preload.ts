@@ -66,6 +66,10 @@ contextBridge.exposeInMainWorld('electron', {
     ipcRenderer.invoke('review:hold', input),
   ignorePayment: (payload: { paymentId: number; memo?: string | null }) =>
     ipcRenderer.invoke('review:ignore', payload),
+  deletePayment: (payload: { paymentId: number }) =>
+    ipcRenderer.invoke('review:delete', payload),
+  bulkDeletePayments: (payload: { paymentIds: number[] }) =>
+    ipcRenderer.invoke('review:bulk-delete', payload),
   searchStudents: (payload: { schoolId: number; query: string; fiscalYear?: number; limit?: number }) =>
     ipcRenderer.invoke('students:search', payload),
   listStudents: (payload: { schoolId: number; fiscalYear?: number }) =>

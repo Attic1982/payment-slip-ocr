@@ -4,6 +4,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type DB } from '../electron/db/connection';
 import {
+  getPayment,
   getStudentSummary,
   listAliases,
   upsertSchool,
@@ -13,6 +14,8 @@ import { ingestPaymentPage } from '../electron/services/ingest';
 import {
   approvePayment,
   bulkApproveAutoMatches,
+  deletePendingPayment,
+  deletePendingPayments,
   getReviewSummary,
   holdPayment,
   ignorePayment,
@@ -209,5 +212,140 @@ describe('review service', () => {
     expect(searchStudents(db, 2026, schoolId, '高橋')[0].id).toBe(s2);
     expect(searchStudents(db, 2026, schoolId, 'やまだ')[0].id).toBe(s1);
     expect(searchStudents(db, 2026, schoolId, '2-5')[0].id).toBe(s2);
+  });
+
+  it('未承認伝票の単体削除でDB・クロップ画像を削除し、PDFは全ページ削除後に消える', () => {
+    const pdfRel = 'pdfs/2026/20261128/shared.pdf';
+    const pdfAbs = path.join(dataDir, pdfRel);
+    fs.mkdirSync(path.dirname(pdfAbs), { recursive: true });
+    fs.writeFileSync(pdfAbs, Buffer.from('%PDF-1.4 dummy'));
+
+    const p1 = ingestPaymentPage(
+      db,
+      dataDir,
+      {
+        fiscalYear: 2026,
+        pdfPath: pdfRel,
+        pdfPageNo: 1,
+        cropNameDataUrl: DUMMY_JPEG,
+        cropAmountDataUrl: DUMMY_JPEG,
+        ocr: {
+          schoolName: '草花小',
+          className: '1組',
+          name: '山田太郎',
+          transferAmount: 10000,
+          actualPaidAmount: 10000,
+          paymentDate: '2026-11-28',
+        },
+      },
+      '2026-11-28',
+    ).payment;
+
+    const p2 = ingestPaymentPage(
+      db,
+      dataDir,
+      {
+        fiscalYear: 2026,
+        pdfPath: pdfRel,
+        pdfPageNo: 2,
+        cropNameDataUrl: DUMMY_JPEG,
+        cropAmountDataUrl: DUMMY_JPEG,
+        ocr: {
+          schoolName: '草花小',
+          className: '2組',
+          name: '高橋花子',
+          transferAmount: 10000,
+          actualPaidAmount: 9000,
+          paymentDate: '2026-11-28',
+        },
+      },
+      '2026-11-28',
+    ).payment;
+
+    expect(fs.existsSync(path.join(dataDir, p1.crop_name_path!))).toBe(true);
+    expect(fs.existsSync(path.join(dataDir, p1.crop_amount_path!))).toBe(true);
+
+    // 1件目削除: p1の画像は消え、p2が残るため共有PDFは残る
+    const res1 = deletePendingPayment(db, dataDir, p1.id);
+    expect(res1.deleted).toBe(true);
+    expect(getPayment(db, p1.id)).toBeUndefined();
+    expect(fs.existsSync(path.join(dataDir, p1.crop_name_path!))).toBe(false);
+    expect(fs.existsSync(path.join(dataDir, p1.crop_amount_path!))).toBe(false);
+    expect(fs.existsSync(pdfAbs)).toBe(true);
+
+    // 最後の1件削除: p2の画像と共有PDFも削除される
+    const res2 = deletePendingPayment(db, dataDir, p2.id);
+    expect(res2.deleted).toBe(true);
+    expect(getPayment(db, p2.id)).toBeUndefined();
+    expect(fs.existsSync(path.join(dataDir, p2.crop_name_path!))).toBe(false);
+    expect(fs.existsSync(pdfAbs)).toBe(false);
+  });
+
+  it('承認済み伝票は単体削除できず、一括削除でも保護される', () => {
+    const approvedPdfRel = 'pdfs/2026/20261128/approved.pdf';
+    const approvedPdfAbs = path.join(dataDir, approvedPdfRel);
+    fs.mkdirSync(path.dirname(approvedPdfAbs), { recursive: true });
+    fs.writeFileSync(approvedPdfAbs, Buffer.from('%PDF-1.4 approved'));
+
+    const pApproved = ingestPaymentPage(
+      db,
+      dataDir,
+      {
+        fiscalYear: 2026,
+        pdfPath: approvedPdfRel,
+        pdfPageNo: 1,
+        cropNameDataUrl: DUMMY_JPEG,
+        cropAmountDataUrl: DUMMY_JPEG,
+        ocr: {
+          schoolName: '草花小',
+          className: '1組',
+          name: '山田太郎',
+          transferAmount: 10000,
+          actualPaidAmount: 10000,
+          paymentDate: '2026-11-28',
+        },
+      },
+      '2026-11-28',
+    ).payment;
+
+    approvePayment(db, dataDir, {
+      paymentId: pApproved.id,
+      schoolId,
+      studentId: s1,
+      paidAmount: 10000,
+      paymentDate: '2026-11-28',
+      memo: null,
+    });
+
+    const pPending = ingestPaymentPage(
+      db,
+      dataDir,
+      {
+        fiscalYear: 2026,
+        pdfPath: null,
+        pdfPageNo: 1,
+        cropNameDataUrl: DUMMY_JPEG,
+        cropAmountDataUrl: DUMMY_JPEG,
+        ocr: {
+          schoolName: '不明学校',
+          className: '',
+          name: '未登録 生徒',
+          transferAmount: 10000,
+          actualPaidAmount: 10000,
+          paymentDate: '2026-11-28',
+        },
+      },
+      '2026-11-28',
+    ).payment;
+
+    expect(() => deletePendingPayment(db, dataDir, pApproved.id)).toThrow('承認済みの伝票は削除できません');
+    expect(getPayment(db, pApproved.id)?.status).toBe('APPROVED');
+
+    const bulkRes = deletePendingPayments(db, dataDir, [pApproved.id, pPending.id]);
+    expect(bulkRes.deletedCount).toBe(1);
+    expect(getPayment(db, pPending.id)).toBeUndefined();
+    expect(getPayment(db, pApproved.id)?.status).toBe('APPROVED');
+    expect(fs.existsSync(path.join(dataDir, pApproved.crop_name_path!))).toBe(true);
+    expect(fs.existsSync(approvedPdfAbs)).toBe(true);
   });
 });

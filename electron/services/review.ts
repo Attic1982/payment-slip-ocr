@@ -1,10 +1,14 @@
 /**
- * 検品サービス（承認・一括承認・保留・無視・別名自動学習・生徒あいまい検索）
+ * 検品サービス（承認・一括承認・保留・無視・削除・別名自動学習・生徒あいまい検索）
  */
+import fs from 'fs';
 import type { DB } from '../db/connection';
 import { transaction } from '../db/connection';
+import { resolveSafeDataPath } from '../config';
 import {
   addAlias,
+  countPaymentsByPdfPath,
+  deletePayment,
   getPayment,
   listStudents,
   updatePayment,
@@ -14,6 +18,7 @@ import { todayYmd } from '../../src/shared/dateParse';
 import { levenshtein, normalizeName } from '../../src/shared/normalize';
 import type {
   ApprovePaymentInput,
+  Payment,
   PaymentReviewItem,
   PaymentStatus,
   ReviewSummary,
@@ -213,6 +218,98 @@ export function ignorePayment(db: DB, paymentId: number, memo?: string | null): 
     memo: memo !== undefined ? memo : existing.memo,
     approved_at: null,
   });
+}
+
+function safeUnlink(dataDir: string, relPath: string | null | undefined): void {
+  if (!relPath) return;
+  try {
+    const full = resolveSafeDataPath(dataDir, relPath);
+    if (full && fs.existsSync(full)) {
+      fs.unlinkSync(full);
+    }
+  } catch {
+    // ファイル削除失敗でDB削除を妨げない
+  }
+}
+
+function cleanupPaymentFiles(
+  db: DB,
+  dataDir: string,
+  targets: Pick<Payment, 'crop_name_path' | 'crop_amount_path' | 'pdf_path'>[],
+): void {
+  const pdfPaths = new Set<string>();
+  for (const t of targets) {
+    safeUnlink(dataDir, t.crop_name_path);
+    safeUnlink(dataDir, t.crop_amount_path);
+    if (t.pdf_path) pdfPaths.add(t.pdf_path);
+  }
+  for (const pdfPath of pdfPaths) {
+    if (countPaymentsByPdfPath(db, pdfPath) === 0) {
+      safeUnlink(dataDir, pdfPath);
+    }
+  }
+}
+
+/** 承認前（APPROVED 以外）の伝票と関連クロップ画像（他ページ未使用時はPDFも）を削除する */
+export function deletePendingPayment(
+  db: DB,
+  dataDir: string,
+  paymentId: number,
+): { deleted: boolean } {
+  const existing = getPayment(db, paymentId);
+  if (!existing) throw new Error(`伝票 ID=${paymentId} が見つかりません`);
+  if (existing.status === 'APPROVED') {
+    throw new Error('承認済みの伝票は削除できません');
+  }
+  const changes = deletePayment(db, paymentId);
+  cleanupPaymentFiles(db, dataDir, [existing]);
+  return { deleted: changes > 0 };
+}
+
+/** 指定した ID 群のうち承認前（APPROVED 以外）の伝票を一括削除する */
+export function deletePendingPayments(
+  db: DB,
+  dataDir: string,
+  paymentIds: number[],
+): { deletedCount: number } {
+  const uniqueIds = Array.from(
+    new Set(paymentIds.filter((id) => Number.isInteger(id) && id > 0)),
+  );
+  if (uniqueIds.length === 0) return { deletedCount: 0 };
+
+  let targets: Pick<Payment, 'crop_name_path' | 'crop_amount_path' | 'pdf_path'>[] = [];
+  let deletedCount = 0;
+
+  transaction(db, () => {
+    const placeholders = uniqueIds.map((_, i) => `:id${i}`).join(', ');
+    const params: Record<string, number> = {};
+    uniqueIds.forEach((id, i) => {
+      params[`id${i}`] = id;
+    });
+
+    targets = db
+      .prepare(
+        `SELECT crop_name_path, crop_amount_path, pdf_path
+         FROM payments
+         WHERE status <> 'APPROVED' AND id IN (${placeholders})`,
+      )
+      .all(params) as unknown as Pick<Payment, 'crop_name_path' | 'crop_amount_path' | 'pdf_path'>[];
+
+    if (targets.length === 0) return;
+
+    const r = db
+      .prepare(
+        `DELETE FROM payments
+         WHERE status <> 'APPROVED' AND id IN (${placeholders})`,
+      )
+      .run(params);
+    deletedCount = Number(r.changes);
+  });
+
+  if (targets.length > 0) {
+    cleanupPaymentFiles(db, dataDir, targets);
+  }
+  return { deletedCount };
 }
 
 /** 生徒のあいまい検索（氏名・正規化氏名・ふりがな・クラス・出席番号） */

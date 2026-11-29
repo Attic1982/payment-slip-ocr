@@ -9,6 +9,7 @@ import {
   CheckCheck,
   Search,
   PauseCircle,
+  Ban,
   Trash2,
   Sparkles,
   RefreshCw,
@@ -122,6 +123,11 @@ export function ReviewScreen({
   const [editPaymentDate, setEditPaymentDate] = useState<string>('');
   const [editMemo, setEditMemo] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<
+    | { mode: 'single'; item: PaymentReviewItem }
+    | { mode: 'bulk'; ids: number[]; label: string }
+    | null
+  >(null);
 
   const rowRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
 
@@ -473,9 +479,40 @@ export function ReviewScreen({
     }
   }, [fiscalYear, loadData, saving, showToast]);
 
+  const handleConfirmDelete = useCallback(async () => {
+    if (!window.electron || !confirmDelete || saving) return;
+    const target = confirmDelete;
+    setConfirmDelete(null);
+    setSaving(true);
+    try {
+      if (target.mode === 'single') {
+        const nextId = getNextSelectionId(target.item.id);
+        await window.electron.deletePayment({ paymentId: target.item.id });
+        showToast('info', `伝票 #${target.item.id} を削除しました`);
+        await loadData(nextId);
+      } else {
+        const { deletedCount } = await window.electron.bulkDeletePayments({ paymentIds: target.ids });
+        showToast('info', `未承認データ ${deletedCount}件 を削除しました`);
+        await loadData();
+      }
+    } catch (e: unknown) {
+      showToast('error', e instanceof Error ? e.message : '削除に失敗しました');
+    } finally {
+      setSaving(false);
+    }
+  }, [confirmDelete, getNextSelectionId, loadData, saving, showToast]);
+
   // キーボードショートカット: ↑/↓ で行移動、Ctrl+Enter（または非入力時 Enter）で承認→次行
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (confirmDelete) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setConfirmDelete(null);
+        }
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isInput =
         target &&
@@ -506,7 +543,7 @@ export function ReviewScreen({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleApprove, items, selectedId, selectedItem]);
+  }, [confirmDelete, handleApprove, items, selectedId, selectedItem]);
 
   // 差額プレビュー計算
   const selectedSchoolObj = schools.find((s) => s.id === editSchoolId);
@@ -704,6 +741,30 @@ export function ReviewScreen({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
+
+          {activeTab !== 'APPROVED' && items.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const targetIds = items
+                  .filter((i) => i.status !== 'APPROVED')
+                  .map((i) => i.id);
+                if (targetIds.length === 0) return;
+                const tabLabel = activeTab === 'NEEDS_REVIEW' ? '要確認' : '自動一致・未承認';
+                setConfirmDelete({
+                  mode: 'bulk',
+                  ids: targetIds,
+                  label: `表示中の「${tabLabel}」データ ${targetIds.length}件`,
+                });
+              }}
+              disabled={saving}
+              className="px-2.5 py-1.5 rounded-md border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 disabled:opacity-50 text-xs font-semibold flex items-center gap-1"
+              title="表示中の未承認OCRデータをすべて削除"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              一括削除 ({items.length}件)
+            </button>
+          )}
 
           {activeTab === 'AUTO_MATCH' && items.length > 0 && (
             <button
@@ -1041,22 +1102,34 @@ export function ReviewScreen({
                 </div>
 
                 {/* アクションボタン */}
-                <div className="flex items-center gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  {selectedItem.status !== 'APPROVED' && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete({ mode: 'single', item: selectedItem })}
+                      disabled={saving}
+                      className="px-2.5 py-2 rounded-md border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 disabled:opacity-50 flex items-center gap-1 whitespace-nowrap"
+                      title="この未承認OCRデータを完全に削除する"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      削除
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleIgnore}
                     disabled={saving}
-                    className="px-2.5 py-2 rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 flex items-center gap-1"
+                    className="px-2.5 py-2 rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-50 flex items-center gap-1 whitespace-nowrap"
                     title="対象外（無視）にする"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Ban className="w-3.5 h-3.5" />
                     無視
                   </button>
                   <button
                     type="button"
                     onClick={handleHold}
                     disabled={saving}
-                    className="px-3 py-2 rounded-md border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 font-semibold flex items-center gap-1"
+                    className="px-3 py-2 rounded-md border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 disabled:opacity-50 font-semibold flex items-center gap-1 whitespace-nowrap"
                   >
                     <PauseCircle className="w-3.5 h-3.5" />
                     保留
@@ -1065,7 +1138,7 @@ export function ReviewScreen({
                     type="button"
                     onClick={handleApprove}
                     disabled={saving}
-                    className="flex-1 py-2 rounded-md bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 font-bold flex items-center justify-center gap-1.5 shadow-sm"
+                    className="flex-1 min-w-[130px] py-2 rounded-md bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 font-bold flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     承認 (Ctrl+Enter)
@@ -1076,6 +1149,54 @@ export function ReviewScreen({
           </div>
         </div>
       </div>
+
+      {/* OCRデータ削除確認モーダル */}
+      {confirmDelete && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => !saving && setConfirmDelete(null)}
+        >
+          <div
+            className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-full bg-rose-100 text-rose-600 shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <h3 className="text-sm font-bold text-slate-900">OCRデータの削除</h3>
+                <p className="text-xs font-semibold text-slate-800 break-words">
+                  {confirmDelete.mode === 'single'
+                    ? `伝票 #${confirmDelete.item.id}${confirmDelete.item.student_name || confirmDelete.item.ocr_name ? `（${confirmDelete.item.student_name ?? confirmDelete.item.ocr_name}）` : ''} を削除しますか？`
+                    : `${confirmDelete.label} を削除しますか？`}
+                </p>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  OCRデータおよび切り抜き画像が完全に削除され、元に戻せません。承認済みデータは削除されません。
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(null)}
+                disabled={saving}
+                className="px-3.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-medium"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={saving}
+                className="px-4 py-1.5 rounded-md bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-50 text-xs font-bold shadow-sm"
+              >
+                削除する
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -99,6 +99,8 @@ declare global {
       }) => Promise<{ approvedCount: number }>;
       holdPayment: (input: ApprovePaymentInput & { reviewReason?: string | null }) => Promise<PaymentReviewItem>;
       ignorePayment: (payload: { paymentId: number; memo?: string | null }) => Promise<{ success: boolean }>;
+      deletePayment: (payload: { paymentId: number }) => Promise<{ deleted: boolean }>;
+      bulkDeletePayments: (payload: { paymentIds: number[] }) => Promise<{ deletedCount: number }>;
       searchStudents: (payload: {
         schoolId: number;
         query: string;
