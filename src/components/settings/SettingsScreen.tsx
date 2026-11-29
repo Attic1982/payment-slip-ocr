@@ -11,9 +11,12 @@ import {
   AlertCircle,
   Upload,
   RotateCcw,
+  LayoutTemplate,
 } from 'lucide-react';
 import type { AppConfig, BackupMeta, ExcelExtraColumn, School } from '@/shared/types';
+import type { SchoolTemplateRecord } from '@/shared/template';
 import type { RosterImportResult } from '@/types/global';
+import { TemplateEditorModal } from './TemplateEditorModal';
 
 interface SettingsScreenProps {
   config: AppConfig;
@@ -54,6 +57,8 @@ export function SettingsScreen({
   const [backups, setBackups] = useState<BackupMeta[]>([]);
   const [backingUp, setBackingUp] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [templates, setTemplates] = useState<SchoolTemplateRecord[]>([]);
+  const [editingTemplateSchool, setEditingTemplateSchool] = useState<School | null>(null);
 
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -70,8 +75,12 @@ export function SettingsScreen({
 
   const loadSchools = useCallback(async () => {
     if (!window.electron) return;
-    const list = await window.electron.listSchools();
+    const [list, tplList] = await Promise.all([
+      window.electron.listSchools(),
+      window.electron.listSchoolTemplates(),
+    ]);
     setSchools(list);
+    setTemplates(tplList);
     const drafts: Record<number, { name: string; short_names: string; default_amount: string }> = {};
     for (const s of list) {
       drafts[s.id] = {
@@ -329,7 +338,8 @@ export function SettingsScreen({
                   <th className="py-2 px-2.5 text-left w-20">コード</th>
                   <th className="py-2 px-2.5 text-left">学校名</th>
                   <th className="py-2 px-2.5 text-left">OCR略称（カンマ区切り）</th>
-                  <th className="py-2 px-2.5 text-right w-32">既定金額（円）</th>
+                  <th className="py-2 px-2.5 text-right w-28">既定金額（円）</th>
+                  <th className="py-2 px-2.5 text-center w-28">用紙レイアウト</th>
                   <th className="py-2 px-2.5 text-center w-20">保存</th>
                 </tr>
               </thead>
@@ -340,6 +350,7 @@ export function SettingsScreen({
                     short_names: sc.short_names,
                     default_amount: sc.default_amount !== null ? String(sc.default_amount) : '',
                   };
+                  const hasTpl = templates.some((t) => t.school_id === sc.id);
                   return (
                     <tr key={sc.id}>
                       <td className="py-1.5 px-2.5 font-mono text-slate-500">{sc.school_code}</td>
@@ -379,6 +390,20 @@ export function SettingsScreen({
                           }
                           className="w-full border border-slate-200 rounded px-2 py-1 text-right tabular-nums"
                         />
+                      </td>
+                      <td className="py-1.5 px-2.5 text-center">
+                        <button
+                          type="button"
+                          onClick={() => setEditingTemplateSchool(sc)}
+                          className={`px-2 py-1 rounded text-[11px] font-semibold inline-flex items-center gap-1 ${
+                            hasTpl
+                              ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          <LayoutTemplate className="w-3 h-3" />
+                          {hasTpl ? '設定済' : '用紙設定'}
+                        </button>
                       </td>
                       <td className="py-1.5 px-2.5 text-center">
                         <button
@@ -558,6 +583,15 @@ export function SettingsScreen({
           )}
         </div>
       </section>
+
+      {editingTemplateSchool && (
+        <TemplateEditorModal
+          school={editingTemplateSchool}
+          existing={templates.find((t) => t.school_id === editingTemplateSchool.id) ?? null}
+          onClose={() => setEditingTemplateSchool(null)}
+          onSaved={loadSchools}
+        />
+      )}
     </div>
   );
 }

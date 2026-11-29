@@ -11,7 +11,7 @@ import {
   CheckCircle2,
   FolderOpen,
 } from 'lucide-react';
-import type { School, SchoolProgress, StudentPaymentSummary } from '@/shared/types';
+import type { PaymentReviewItem, School, SchoolProgress, StudentPaymentSummary } from '@/shared/types';
 
 interface LedgerScreenProps {
   fiscalYear: number;
@@ -29,6 +29,7 @@ export function LedgerScreen({ fiscalYear, onExportExcel }: LedgerScreenProps) {
   const [selectedSchoolId, setSelectedSchoolId] = useState<number | null>(null);
   const [detailSchool, setDetailSchool] = useState<School | null>(null);
   const [detailRows, setDetailRows] = useState<StudentPaymentSummary[]>([]);
+  const [detailPayments, setDetailPayments] = useState<PaymentReviewItem[]>([]);
   const [activeClass, setActiveClass] = useState<string>('ALL');
   const [exporting, setExporting] = useState(false);
   const [detailNotice, setDetailNotice] = useState<{
@@ -56,6 +57,7 @@ export function LedgerScreen({ fiscalYear, onExportExcel }: LedgerScreenProps) {
         const res = await window.electron.getSchoolDetail({ schoolId, fiscalYear });
         setDetailSchool(res.school);
         setDetailRows(res.summary);
+        setDetailPayments(res.payments ?? []);
         setActiveClass('ALL');
       } finally {
         setLoading(false);
@@ -169,7 +171,9 @@ export function LedgerScreen({ fiscalYear, onExportExcel }: LedgerScreenProps) {
                 <h2 className="text-base font-bold text-slate-900">{detailSchool?.name ?? '読込中...'}</h2>
               </div>
               <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                対象 {totalStudents}名 ・ 入金済 {paidCount}名 ({rate}%) ・ 未納 {unpaidCount}名 ・ 過不足 {mismatchCount}名
+                {totalStudents === 0 && detailPayments.length > 0
+                  ? `名簿未登録（暫定読取 ${detailPayments.length}件）`
+                  : `対象 ${totalStudents}名 ・ 入金済 ${paidCount}名 (${rate}%) ・ 未納 ${unpaidCount}名 ・ 過不足 ${mismatchCount}名`}
               </div>
             </div>
           </div>
@@ -253,8 +257,62 @@ export function LedgerScreen({ fiscalYear, onExportExcel }: LedgerScreenProps) {
           ))}
         </div>
 
-        {/* 生徒一覧テーブル */}
+        {/* 生徒一覧テーブル（名簿未登録時は暫定データ一覧を表示） */}
         <div className="flex-1 overflow-auto bg-white">
+          {totalStudents === 0 && detailPayments.length > 0 ? (
+            <div>
+              <div className="bg-amber-50 border-b border-amber-200 px-5 py-2 text-xs text-amber-900">
+                名簿未登録のため、振込用紙OCRから取得した暫定データを表示しています（名簿インポート後に自動で紐づきます）。
+              </div>
+              <table className="w-full text-xs border-collapse">
+                <thead className="bg-slate-100 sticky top-0 z-10 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-2.5 px-3 text-left font-semibold w-20">ID / 頁</th>
+                    <th className="py-2.5 px-3 text-left font-semibold w-24">OCRクラス</th>
+                    <th className="py-2.5 px-3 text-left font-semibold">暫定氏名（OCR）</th>
+                    <th className="py-2.5 px-3 text-right font-semibold w-28">請求額</th>
+                    <th className="py-2.5 px-3 text-right font-semibold w-28">入金額</th>
+                    <th className="py-2.5 px-3 text-center font-semibold w-28">振込日</th>
+                    <th className="py-2.5 px-3 text-center font-semibold w-24">状態</th>
+                    <th className="py-2.5 px-3 text-left font-semibold">備考 / 理由</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {detailPayments.map((p) => (
+                    <tr key={p.id} className="hover:bg-slate-50">
+                      <td className="py-2 px-3 text-slate-500 tabular-nums">
+                        #{p.id} {p.pdf_page_no ? `p.${p.pdf_page_no}` : ''}
+                      </td>
+                      <td className="py-2 px-3 text-slate-700">{p.ocr_class_text || '-'}</td>
+                      <td className="py-2 px-3 font-medium text-slate-900">
+                        <span className="inline-flex px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold mr-1.5">
+                          暫定
+                        </span>
+                        {p.ocr_name || '(読取なし)'}
+                      </td>
+                      <td className="py-2 px-3 text-right tabular-nums text-slate-600">
+                        {p.ocr_billed_amount !== null ? `¥${p.ocr_billed_amount.toLocaleString('ja-JP')}` : '-'}
+                      </td>
+                      <td className="py-2 px-3 text-right tabular-nums font-semibold text-slate-900">
+                        {p.paid_amount !== null ? `¥${p.paid_amount.toLocaleString('ja-JP')}` : '-'}
+                      </td>
+                      <td className="py-2 px-3 text-center tabular-nums text-slate-600">
+                        {p.payment_date ?? '-'}
+                      </td>
+                      <td className="py-2 px-3 text-center">
+                        <span className="inline-flex px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">
+                          {p.status === 'APPROVED' ? '承認済' : p.status === 'AUTO_MATCH' ? '自動一致' : '要確認'}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-slate-600">
+                        {[p.memo, p.review_reason].filter(Boolean).join(' / ')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
           <table className="w-full text-xs border-collapse">
             <thead className="bg-slate-100 sticky top-0 z-10 text-slate-600 border-b border-slate-200">
               <tr>
@@ -321,6 +379,7 @@ export function LedgerScreen({ fiscalYear, onExportExcel }: LedgerScreenProps) {
               ))}
             </tbody>
           </table>
+          )}
         </div>
       </div>
     );

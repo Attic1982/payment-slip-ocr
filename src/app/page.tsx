@@ -23,10 +23,9 @@ export default function Home() {
   const [resolvedDataDir, setResolvedDataDir] = useState<string>('');
   const [hasServiceKey, setHasServiceKey] = useState<boolean>(true);
   const [reviewBadgeCount, setReviewBadgeCount] = useState<number>(0);
-  const [pendingOpenFile, setPendingOpenFile] = useState<{
-    name: string;
-    content: Uint8Array;
-  } | null>(null);
+  const [pendingOpenFiles, setPendingOpenFiles] = useState<
+    { name: string; content: Uint8Array }[]
+  >([]);
 
   const loadConfig = useCallback(async () => {
     if (!window.electron) return;
@@ -41,13 +40,25 @@ export default function Home() {
   }, [loadConfig]);
 
   useEffect(() => {
-    if (!window.electron?.onOpenFile) return;
-    const unsubscribe = window.electron.onOpenFile((fileData) => {
-      setScreen('review');
-      setPendingOpenFile(fileData);
-    });
+    const cleanups: (() => void)[] = [];
+    if (window.electron?.onOpenFiles) {
+      cleanups.push(
+        window.electron.onOpenFiles((files) => {
+          setScreen('review');
+          setPendingOpenFiles(files);
+        }),
+      );
+    }
+    if (window.electron?.onOpenFile) {
+      cleanups.push(
+        window.electron.onOpenFile((fileData) => {
+          setScreen('review');
+          setPendingOpenFiles([fileData]);
+        }),
+      );
+    }
     return () => {
-      if (typeof unsubscribe === 'function') unsubscribe();
+      cleanups.forEach((fn) => fn());
     };
   }, []);
 
@@ -137,8 +148,8 @@ export default function Home() {
         {screen === 'review' && (
           <ReviewScreen
             fiscalYear={config.fiscalYear}
-            pendingOpenFile={pendingOpenFile}
-            onConsumeOpenFile={() => setPendingOpenFile(null)}
+            pendingOpenFiles={pendingOpenFiles}
+            onConsumeOpenFiles={() => setPendingOpenFiles([])}
             onSummaryChange={handleSummaryChange}
           />
         )}

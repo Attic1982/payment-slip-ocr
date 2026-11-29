@@ -195,7 +195,20 @@ export function matchSchool(ocrSchoolName: string | null | undefined, schools: S
   if (contains.length > 1) return null;
 
   if (Array.from(q).length >= 4) {
-    const fuzzy = schools.filter((s) => keysOf(s).some((k) => levenshtein(k, q) <= 1));
+    const schoolDigits = (raw: string) => (schoolCompareKey(raw).match(/\d+/gu) ?? []).join(',');
+    const schoolSuffix = (norm: string) => (/[小中高]$/u.exec(norm)?.[0] ?? '');
+    const qDigits = schoolDigits(ocrSchoolName ?? '');
+    const qSuffix = schoolSuffix(q);
+    const fuzzy = schools.filter((s) =>
+      [s.name, ...s.short_names.split(/[,、，]/u)].some((rawKey) => {
+        const k = normalizeSchoolName(rawKey);
+        if (!k || levenshtein(k, q) > 1) return false;
+        if (schoolDigits(rawKey) !== qDigits) return false;
+        const kSuffix = schoolSuffix(k);
+        if (qSuffix && kSuffix && qSuffix !== kSuffix) return false;
+        return true;
+      }),
+    );
     if (fuzzy.length === 1) return fuzzy[0].id;
   }
   return null;

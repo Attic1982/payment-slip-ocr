@@ -15,6 +15,7 @@ import type {
   Student,
   StudentPaymentSummary,
 } from '../shared/types';
+import type { SchoolLayoutTemplate, SchoolTemplateRecord } from '../shared/template';
 
 export {};
 
@@ -33,9 +34,13 @@ export interface RosterImportResult {
 declare global {
   interface Window {
     electron: {
-      // Ver1 互換
-      analyzeImage: (image: string) => Promise<OcrPageItem[] | { error: string; rawText?: string }>;
+      // Ver1 互換 + 複数PDF・レイアウトヒント対応
+      analyzeImage: (
+        image: string,
+        layoutHint?: string | null,
+      ) => Promise<OcrPageItem[] | { error: string; rawText?: string }>;
       onOpenFile: (callback: (fileData: { name: string; content: Uint8Array }) => void) => () => void;
+      onOpenFiles: (callback: (files: { name: string; content: Uint8Array }[]) => void) => () => void;
       saveServiceKey: (jsonText: string) => Promise<{ success: boolean; error?: string }>;
       checkServiceKey: () => Promise<boolean>;
       getModelName: () => Promise<string>;
@@ -104,7 +109,7 @@ declare global {
       getSchoolDetail: (payload: {
         schoolId: number;
         fiscalYear?: number;
-      }) => Promise<{ school: School | null; summary: StudentPaymentSummary[] }>;
+      }) => Promise<{ school: School | null; summary: StudentPaymentSummary[]; payments: PaymentReviewItem[] }>;
       readPdfBytes: (relPath: string) => Promise<Uint8Array | null>;
 
       // Ver2.0 Excel出力・バックアップ（Phase 4）
@@ -119,6 +124,20 @@ declare global {
         backupDir?: string;
       }) => Promise<{ canceled: boolean; restoredDbBytes?: number; imageFileCount?: number; pdfFileCount?: number }>;
       showInFolder: (fullPath: string) => Promise<void>;
+
+      // Ver2.0 学校別用紙テンプレート
+      listSchoolTemplates: () => Promise<SchoolTemplateRecord[]>;
+      getSchoolTemplate: (schoolId: number) => Promise<SchoolTemplateRecord | null>;
+      saveSchoolTemplate: (payload: {
+        schoolId: number;
+        layout: Partial<SchoolLayoutTemplate>;
+        ocrHint?: string | null;
+        sampleImageDataUrl?: string | null;
+      }) => Promise<SchoolTemplateRecord>;
+      deleteSchoolTemplate: (schoolId: number) => Promise<{ success: boolean }>;
+      detectSlipLayout: (
+        imageBase64: string,
+      ) => Promise<{ layout: SchoolLayoutTemplate; ocrHint: string } | { error: string }>;
     };
   }
 }

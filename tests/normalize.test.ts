@@ -3,6 +3,7 @@ import {
   classKey,
   cleanSchoolName,
   extractClassNum,
+  formatStandardSchoolName,
   isSameClass,
   isValidAutoSchoolName,
   levenshtein,
@@ -92,6 +93,20 @@ describe('normalizeSchoolName', () => {
     expect(schoolCompareKey('立川第五中学校')).toBe('立川5中');
     expect(schoolCompareKey('立川五中')).toBe('立川5中');
     expect(schoolCompareKey('立川5中')).toBe('立川5中');
+    expect(schoolCompareKey('昭島市立昭和中学校')).toBe('昭和中');
+    expect(schoolCompareKey('昭和中')).toBe('昭和中');
+  });
+  it('formatStandardSchoolName の統一表記ルール', () => {
+    expect(formatStandardSchoolName('武蔵村山市立第三中学校')).toBe('武蔵村山三中');
+    expect(formatStandardSchoolName('立川第五中学校')).toBe('立川五中');
+    expect(formatStandardSchoolName('立川市立第5小学校')).toBe('立川五小');
+    expect(formatStandardSchoolName('立川5中')).toBe('立川五中');
+    expect(formatStandardSchoolName('東京都立第一高等学校')).toBe('東京一高校');
+    expect(formatStandardSchoolName('昭島市立昭和中学校')).toBe('昭和中');
+    expect(formatStandardSchoolName('羽村市立羽村東小学校')).toBe('羽村東小');
+    expect(formatStandardSchoolName('羽村東小学校')).toBe('羽村東小');
+    expect(formatStandardSchoolName('東京都立立川高等学校')).toBe('立川高校');
+    expect(formatStandardSchoolName('[ 武蔵村山三中 ]')).toBe('武蔵村山三中');
   });
 });
 

@@ -3,7 +3,12 @@
  */
 import type { DB } from './connection';
 import { nn } from './connection';
-import { cleanSchoolName, isValidAutoSchoolName, normalizeName } from '../../src/shared/normalize';
+import {
+  cleanSchoolName,
+  formatStandardSchoolName,
+  isValidAutoSchoolName,
+  normalizeName,
+} from '../../src/shared/normalize';
 import { matchSchool, type AliasEntry, type RosterStudent, type SchoolEntry } from '../../src/shared/matching';
 import type { Payment, PaymentStatus, School, Student, StudentPaymentSummary } from '../../src/shared/types';
 
@@ -89,9 +94,10 @@ export function findOrCreateSchoolByName(
   if (!isValidAutoSchoolName(cleaned)) {
     return null;
   }
+  const standardName = formatStandardSchoolName(cleaned) || cleaned;
   const schoolId = upsertSchool(db, {
     school_code: nextSchoolCode(db),
-    name: cleaned,
+    name: standardName,
     short_names: '',
     default_amount: defaultAmount,
   });

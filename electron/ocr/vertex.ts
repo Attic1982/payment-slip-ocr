@@ -8,6 +8,13 @@ import fs from 'fs';
 import { GoogleGenAI } from '@google/genai';
 import type { OcrPageItem } from '../../src/shared/types';
 import { parseAmount } from '../../src/shared/normalize';
+import {
+  buildLayoutOcrHint,
+  DEFAULT_LAYOUT_TEMPLATE,
+  mergeWithDefaultTemplate,
+  type SchoolLayoutTemplate,
+  type TemplateRect,
+} from '../../src/shared/template';
 
 export interface VertexKeyPaths {
   userDataKeyPath: string;
@@ -39,9 +46,10 @@ export const OCR_SYSTEM_INSTRUCTION = `あなたは学校の集金管理を行�
    - 決して用紙の右側にある手書きの「払込金額」を読み取らないでください。金融機関が処理後に印字した数字が実際の入金額です。
 
 6. paymentDate (振込日):
-   - 【読み取り箇所】金融機関（郵便局・銀行・コンビニ等）が押印または印字した「受付日付印（取扱日付印・領収日付印）」や、用紙右下の機械処理印字に含まれる日付。
-   - 和暦（例: "R8.11.28", "令和8年11月28日", "8.11.28"）や西暦（例: "2026/11/28", "26.11.28"）など、印字・押印されている日付表記をそのまま文字列で出力すること。
-   - 読み取れない・印字や押印が無い場合は null を出力すること。
+   - 【読み取り箇所】用紙右側（縦の切り取り点線の右側にある受領証・通知票エリア）に印字されている「取扱年月日」の欄（例: "令和 7年11月18日"）。
+   - 決して用紙中央下部の丸い経理印・日附印（例: "経理 7.11.19"）や、「お支払期限」（例: "11/29"）を読み取らないでください。
+   - 和暦（例: "令和 7年11月18日", "R7.11.18"）や西暦（例: "2026/11/18"）など、取扱年月日の欄に記載されている日付表記をそのまま文字列で出力すること。
+   - 読み取れない・記載が無い場合は null を出力すること。
 
 ■ 重要な注意事項:
 - 請求額（transferAmount）と入金額（actualPaidAmount）は、異なる数値（過不足など）になることが多々あります。
@@ -117,6 +125,68 @@ export function parseOcrResponseText(text: string): OcrPageItem[] {
     }));
 }
 
+const LAYOUT_DETECT_INSTRUCTION = `あなたは日本の払込取扱票（振込用紙）の画像レイアウト解析エキスパートです。
+渡されたサンプル画像から、以下の各項目の位置を画像全体に対する 0〜1000 の正規化座標 [ymin, xmin, ymax, xmax]（左上=0,0 / 右下=1000,1000）で特定し、JSONオブジェクトで出力してください。
+
+■ 検出対象キー:
+- cropName: 検品表示用に「学校名・組/生徒名・住所欄・依頼人名欄・連絡先電話番号欄」をすべて含む左下の通信欄〜ご依頼人欄全体の枠
+- cropAmount1: 上部中央右にある「金額」枠（請求額）
+- cropAmount3: 右下の機械印字の数字列（例: 00000008360）
+- redactAddress: 「〒郵便番号」と「おところ（住所）」の記入領域全体（上の生徒名や下の依頼人名には被らない範囲）
+- redactPhone: 「ご連絡先電話番号」の記入領域（上の依頼人名には被らない範囲）
+- redactPayerName: 「おなまえ（依頼人名/保護者名）」の記入領域
+- fieldSchool: 学校名が印字されている領域
+- fieldClass: クラス・組名の記入欄
+- fieldStudentName: 児童・生徒氏名の記入欄
+- fieldPaymentDate: 用紙右側エリアにある「取扱年月日」の印字領域
+
+■ 出力フォーマット（JSONオブジェクトのみ）:
+{
+  "cropName": [ymin, xmin, ymax, xmax],
+  "cropAmount1": [ymin, xmin, ymax, xmax],
+  "cropAmount3": [ymin, xmin, ymax, xmax],
+  "redactAddress": [ymin, xmin, ymax, xmax],
+  "redactPhone": [ymin, xmin, ymax, xmax],
+  "redactPayerName": [ymin, xmin, ymax, xmax],
+  "fieldSchool": [ymin, xmin, ymax, xmax],
+  "fieldClass": [ymin, xmin, ymax, xmax],
+  "fieldStudentName": [ymin, xmin, ymax, xmax],
+  "fieldPaymentDate": [ymin, xmin, ymax, xmax]
+}`;
+
+function box1000ToRect(box: unknown): TemplateRect | undefined {
+  if (!Array.isArray(box) || box.length !== 4) return undefined;
+  const nums = box.map(Number);
+  if (nums.some((n) => !Number.isFinite(n))) return undefined;
+  const [ymin, xmin, ymax, xmax] = nums;
+  if (ymax <= ymin || xmax <= xmin) return undefined;
+  return {
+    x: Number((Math.max(0, xmin) / 1000).toFixed(4)),
+    y: Number((Math.max(0, ymin) / 1000).toFixed(4)),
+    w: Number((Math.min(1000, xmax - xmin) / 1000).toFixed(4)),
+    h: Number((Math.min(1000, ymax - ymin) / 1000).toFixed(4)),
+  };
+}
+
+/** レイアウト検出JSONを SchoolLayoutTemplate に変換（欠損箇所は標準レイアウトで補完） */
+export function parseDetectedLayoutText(text: string): SchoolLayoutTemplate {
+  const trimmed = text.trim().replace(/^```json\s*/iu, '').replace(/```$/u, '').trim();
+  const raw = JSON.parse(trimmed) as Record<string, unknown>;
+  const partial: Partial<SchoolLayoutTemplate> = {
+    cropName: box1000ToRect(raw.cropName) ?? DEFAULT_LAYOUT_TEMPLATE.cropName,
+    cropAmount1: box1000ToRect(raw.cropAmount1) ?? DEFAULT_LAYOUT_TEMPLATE.cropAmount1,
+    cropAmount3: box1000ToRect(raw.cropAmount3) ?? DEFAULT_LAYOUT_TEMPLATE.cropAmount3,
+    redactAddress: box1000ToRect(raw.redactAddress) ?? DEFAULT_LAYOUT_TEMPLATE.redactAddress,
+    redactPhone: box1000ToRect(raw.redactPhone) ?? DEFAULT_LAYOUT_TEMPLATE.redactPhone,
+    redactPayerName: box1000ToRect(raw.redactPayerName) ?? DEFAULT_LAYOUT_TEMPLATE.redactPayerName,
+    fieldSchool: box1000ToRect(raw.fieldSchool) ?? DEFAULT_LAYOUT_TEMPLATE.fieldSchool,
+    fieldClass: box1000ToRect(raw.fieldClass) ?? DEFAULT_LAYOUT_TEMPLATE.fieldClass,
+    fieldStudentName: box1000ToRect(raw.fieldStudentName) ?? DEFAULT_LAYOUT_TEMPLATE.fieldStudentName,
+    fieldPaymentDate: box1000ToRect(raw.fieldPaymentDate) ?? DEFAULT_LAYOUT_TEMPLATE.fieldPaymentDate,
+  };
+  return mergeWithDefaultTemplate(partial);
+}
+
 export class VertexOcrClient {
   private aiClient: GoogleGenAI | null = null;
   private readonly keyPaths: VertexKeyPaths;
@@ -155,6 +225,7 @@ export class VertexOcrClient {
   async analyzeImage(
     imageBase64: string,
     modelName: string,
+    layoutHint?: string | null,
   ): Promise<OcrPageItem[] | { error: string; rawText?: string }> {
     try {
       if (!this.aiClient) {
@@ -168,6 +239,11 @@ export class VertexOcrClient {
       if (!imageBase64) {
         throw new Error('No image provided');
       }
+
+      const systemInstruction =
+        layoutHint && layoutHint.trim()
+          ? `${OCR_SYSTEM_INSTRUCTION}\n\n■ この学校専用の用紙レイアウト位置ガイド:\n${layoutHint.trim()}`
+          : OCR_SYSTEM_INSTRUCTION;
 
       const { mimeType, data } = parseDataUrl(imageBase64);
       const response = await this.aiClient.models.generateContent({
@@ -183,7 +259,7 @@ export class VertexOcrClient {
         ],
         config: {
           responseMimeType: 'application/json',
-          systemInstruction: OCR_SYSTEM_INSTRUCTION,
+          systemInstruction,
         },
       });
 
@@ -200,6 +276,52 @@ export class VertexOcrClient {
     } catch (error: unknown) {
       console.error('Vertex AI Error:', error);
       return { error: error instanceof Error ? error.message : 'Internal Server Error' };
+    }
+  }
+
+  /** サンプル画像から振込用紙の項目位置を自動検出してテンプレートを返す */
+  async detectSlipLayout(
+    imageBase64: string,
+    modelName: string,
+  ): Promise<{ layout: SchoolLayoutTemplate; ocrHint: string } | { error: string }> {
+    try {
+      if (!this.aiClient) {
+        this.initialize();
+      }
+      if (!this.aiClient) {
+        throw new Error(
+          'Vertex AIが初期化されていません。設定画面からAPIキー（service-account.json）を登録してください。',
+        );
+      }
+      if (!imageBase64) {
+        throw new Error('サンプル画像が指定されていません');
+      }
+
+      const { mimeType, data } = parseDataUrl(imageBase64);
+      const response = await this.aiClient.models.generateContent({
+        model: modelName,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { text: 'この振込用紙サンプルの各項目の座標をJSONで返してください。' },
+              { inlineData: { mimeType, data } },
+            ],
+          },
+        ],
+        config: {
+          responseMimeType: 'application/json',
+          systemInstruction: LAYOUT_DETECT_INSTRUCTION,
+        },
+      });
+
+      const text = response.text;
+      if (!text) throw new Error('Empty response from Gemini');
+      const layout = parseDetectedLayoutText(text);
+      return { layout, ocrHint: buildLayoutOcrHint(layout) };
+    } catch (error: unknown) {
+      console.error('Layout Detect Error:', error);
+      return { error: error instanceof Error ? error.message : 'レイアウト検出に失敗しました' };
     }
   }
 }

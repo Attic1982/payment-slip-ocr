@@ -108,6 +108,17 @@ const MIGRATIONS: string[] = [
     GROUP BY student_id
   ) p ON p.student_id = s.id;
   `,
+  // ---- v2: 学校別振込用紙レイアウトテンプレート ----
+  `
+  CREATE TABLE school_templates (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    school_id         INTEGER NOT NULL UNIQUE REFERENCES schools(id) ON DELETE CASCADE,
+    sample_image_path TEXT,
+    layout_json       TEXT    NOT NULL,
+    ocr_hint          TEXT,
+    updated_at        TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

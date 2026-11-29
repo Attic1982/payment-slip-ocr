@@ -15,7 +15,7 @@ import type { DB } from '../db/connection';
 import { transaction } from '../db/connection';
 import { getSchool, listSchools, nextSchoolCode, schoolEntries, upsertSchool, upsertStudent } from '../db/repo';
 import { matchSchool } from '../../src/shared/matching';
-import { extractClassNum, normalizeName } from '../../src/shared/normalize';
+import { extractClassNum, formatStandardSchoolName, normalizeName } from '../../src/shared/normalize';
 
 export interface ParsedStudent {
   class_name: string;
@@ -160,9 +160,10 @@ export function importRoster(db: DB, parsed: ParsedRoster, file: string, opts: I
       if (matchedId !== null) existing = getSchool(db, matchedId);
     }
     const schoolCode = existing?.school_code ?? opts.schoolCode ?? nextSchoolCode(db);
+    const standardName = formatStandardSchoolName(schoolName) || schoolName;
     const schoolId = upsertSchool(db, {
       school_code: schoolCode,
-      name: existing?.name ?? schoolName,
+      name: existing?.name ?? standardName,
       short_names: existing ? '' : '',
       default_amount: opts.defaultAmount ?? null,
     });
@@ -185,7 +186,7 @@ export function importRoster(db: DB, parsed: ParsedRoster, file: string, opts: I
       file,
       schoolId,
       schoolCode,
-      schoolName: existing?.name ?? schoolName,
+      schoolName: existing?.name ?? standardName,
       schoolCreated: !existing,
       inserted,
       updated,

@@ -38,6 +38,19 @@ export function normalizeName(raw: string | null | undefined): string {
 const KANJI_DIGITS: Record<string, number> = {
   '〇': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9,
 };
+const DIGIT_TO_KANJI = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+/** 1〜99の整数を漢数字に変換する（学校名のナンバースクール表記用） */
+export function digitsToKanji(n: number): string {
+  if (!Number.isInteger(n) || n <= 0) return String(n);
+  if (n < 10) return DIGIT_TO_KANJI[n];
+  if (n < 100) {
+    const tens = Math.floor(n / 10);
+    const ones = n % 10;
+    return `${tens === 1 ? '' : DIGIT_TO_KANJI[tens]}十${ones === 0 ? '' : DIGIT_TO_KANJI[ones]}`;
+  }
+  return String(n);
+}
 
 /** 簡易漢数字 → アラビア数字（〜九十九まで） */
 function kanjiNumeralsToDigits(s: string): string {
@@ -133,11 +146,68 @@ export function isValidAutoSchoolName(raw: string | null | undefined): boolean {
 }
 
 /**
+ * 学校名を統一表記ルールへ整形する。
+ * - 学校区分表記は「小」「中」「高校」とする。
+ * - ナンバースクール: 自治体名 + 漢数字 + 学校区分（例: 武蔵村山市立第三中学校 → 武蔵村山三中、立川第五中学校 → 立川五中）
+ * - それ以外: 設置者接頭辞を除いた名称 + 学校区分（例: 昭島市立昭和中学校 → 昭和中、羽村東小学校 → 羽村東小）
+ */
+export function formatStandardSchoolName(raw: string | null | undefined): string {
+  const cleaned = cleanSchoolName(raw);
+  if (!cleaned) return '';
+  const compact = Array.from(cleaned.replace(/[\s\u3000]+/gu, ''))
+    .map((ch) => NAME_VARIANT_MAP[ch] ?? ch)
+    .join('');
+
+  let suffix = '';
+  let body = compact;
+  if (/(高等学校|高校|高)$/u.test(compact)) {
+    suffix = '高校';
+    body = compact.replace(/(高等学校|高校|高)$/u, '');
+  } else if (/(中学校|中)$/u.test(compact)) {
+    suffix = '中';
+    body = compact.replace(/(中学校|中)$/u, '');
+  } else if (/(小学校|小)$/u.test(compact)) {
+    suffix = '小';
+    body = compact.replace(/(小学校|小)$/u, '');
+  } else {
+    return cleaned;
+  }
+
+  if (!body) return cleaned;
+
+  const parseNum = (numStr: string): string => {
+    const d = Number(kanjiNumeralsToDigits(numStr));
+    return Number.isFinite(d) && d > 0 ? digitsToKanji(d) : numStr;
+  };
+
+  // パターンA: 自治体名 + 立 + 第? + 数字
+  let m = body.match(/^(.+?)(?:市|区|町|村|都|道|府|県)立第?([〇一二三四五六七八九十0-9]+)$/u);
+  if (m) {
+    return `${m[1]}${parseNum(m[2])}${suffix}`;
+  }
+
+  // パターンB: 自治体名(接尾辞なし可) + 第? + 数字
+  m = body.match(/^(.+?)第?([〇一二三四五六七八九十0-9]+)$/u);
+  if (m && !/^(都立|府立|県立|道立|市立|区立|町立|村立|国立|私立)$/u.test(m[1])) {
+    const muni = m[1].replace(/(?:市|区|町|村|都|道|府|県)$/u, '');
+    if (muni) return `${muni}${parseNum(m[2])}${suffix}`;
+  }
+
+  // パターンC: ナンバースクール以外（設置者接頭辞を除去）
+  const base = body.replace(
+    /^(?:.+?(?:市|区|町|村|都|道|府|県)立|都立|府立|県立|道立|市立|区立|町立|村立|国立|私立)/u,
+    '',
+  );
+  return `${base || body}${suffix}`;
+}
+
+/**
  * 表記ゆれ吸収用の学校名比較キー。
- * 「立川第五中学校」→「立川5中」、「立川五中」→「立川5中」のように漢数字・第を統一する。
+ * 「昭島市立昭和中学校」⇔「昭和中」、「武蔵村山市立第三中学校」⇔「武蔵村山三中」⇔「武蔵村山3中」を同一視する。
  */
 export function schoolCompareKey(raw: string | null | undefined): string {
-  const norm = normalizeSchoolName(raw);
+  const std = formatStandardSchoolName(raw);
+  const norm = normalizeSchoolName(std);
   if (!norm) return '';
   return kanjiNumeralsToDigits(norm).replace(/第/gu, '');
 }

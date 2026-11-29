@@ -6,15 +6,23 @@ import type {
   PaymentStatus,
   School,
 } from '../src/shared/types';
+import type { SchoolLayoutTemplate } from '../src/shared/template';
 
 contextBridge.exposeInMainWorld('electron', {
-  // Ver1 互換
-  analyzeImage: (image: string) => ipcRenderer.invoke('analyze-image', image),
+  // Ver1 互換 + Mac/複数PDF対応
+  analyzeImage: (image: string, layoutHint?: string | null) =>
+    ipcRenderer.invoke('analyze-image', image, layoutHint),
   onOpenFile: (callback: (fileData: { name: string; content: Uint8Array }) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, value: { name: string; content: Uint8Array }) =>
       callback(value);
     ipcRenderer.on('open-file', listener);
     return () => ipcRenderer.removeListener('open-file', listener);
+  },
+  onOpenFiles: (callback: (files: { name: string; content: Uint8Array }[]) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, value: { name: string; content: Uint8Array }[]) =>
+      callback(value);
+    ipcRenderer.on('open-files', listener);
+    return () => ipcRenderer.removeListener('open-files', listener);
   },
   saveServiceKey: (jsonText: string) => ipcRenderer.invoke('save-service-key', jsonText),
   checkServiceKey: () => ipcRenderer.invoke('check-service-key'),
@@ -73,4 +81,16 @@ contextBridge.exposeInMainWorld('electron', {
   listBackups: () => ipcRenderer.invoke('backup:list'),
   restoreBackup: (payload?: { backupDir?: string }) => ipcRenderer.invoke('backup:restore', payload),
   showInFolder: (fullPath: string) => ipcRenderer.invoke('shell:show-in-folder', fullPath),
+
+  // Ver2.0 学校別用紙テンプレート
+  listSchoolTemplates: () => ipcRenderer.invoke('templates:list'),
+  getSchoolTemplate: (schoolId: number) => ipcRenderer.invoke('templates:get', schoolId),
+  saveSchoolTemplate: (payload: {
+    schoolId: number;
+    layout: Partial<SchoolLayoutTemplate>;
+    ocrHint?: string | null;
+    sampleImageDataUrl?: string | null;
+  }) => ipcRenderer.invoke('templates:save', payload),
+  deleteSchoolTemplate: (schoolId: number) => ipcRenderer.invoke('templates:delete', schoolId),
+  detectSlipLayout: (imageBase64: string) => ipcRenderer.invoke('templates:detect', imageBase64),
 });

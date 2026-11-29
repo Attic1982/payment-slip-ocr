@@ -90,22 +90,26 @@ describe('matchSchool', () => {
   it('曖昧（複数該当）なら null', () => {
     expect(matchSchool('拝島', schools)).toBeNull();
   });
-  it('1文字違いを救済', () => {
-    expect(matchSchool('拝島第三小学校', schools)).toBe(3);
+  it('1文字違いを救済（番号・学校区分が異なる別校は誤結合しない）', () => {
+    expect(matchSchool('拝鳥第二小学校', schools)).toBe(3);
+    expect(matchSchool('拝島第三小学校', schools)).toBeNull();
+    expect(matchSchool('拝島第二中学校', schools)).toBeNull();
   });
   it('該当なし', () => {
     expect(matchSchool('八王子中学校', schools)).toBeNull();
     expect(matchSchool('', schools)).toBeNull();
   });
-  it('第・漢数字・アラビア数字の表記ゆれを吸収して一致する', () => {
+  it('第・漢数字・アラビア数字・自治体名の表記ゆれを吸収して一致する', () => {
     const list = [
-      { id: 10, name: '立川第五中学校', short_names: '' },
+      { id: 10, name: '立川五中', short_names: '' },
       { id: 11, name: '武蔵村山三中', short_names: '' },
+      { id: 12, name: '昭和中', short_names: '' },
     ];
-    expect(matchSchool('立川五中', list)).toBe(10);
+    expect(matchSchool('立川第五中学校', list)).toBe(10);
     expect(matchSchool('立川5中', list)).toBe(10);
-    expect(matchSchool('武蔵村山第三中学校', list)).toBe(11);
+    expect(matchSchool('武蔵村山市立第三中学校', list)).toBe(11);
     expect(matchSchool('[ 武蔵村山三中 ]', list)).toBe(11);
+    expect(matchSchool('昭島市立昭和中学校', list)).toBe(12);
   });
 });
 

@@ -20,6 +20,7 @@ import type {
   School,
   Student,
 } from '@/shared/types';
+import type { SchoolTemplateRecord } from '@/shared/template';
 import { appDataUrl, processPdfFileForIngest, type IngestProgress } from '@/utils/pdf-renderer';
 import { PdfPreviewPane } from './PdfPreviewPane';
 
@@ -27,8 +28,8 @@ type ReviewTab = 'NEEDS_REVIEW' | 'AUTO_MATCH' | 'APPROVED';
 
 interface ReviewScreenProps {
   fiscalYear: number;
-  pendingOpenFile: { name: string; content: Uint8Array } | null;
-  onConsumeOpenFile: () => void;
+  pendingOpenFiles: { name: string; content: Uint8Array }[];
+  onConsumeOpenFiles: () => void;
   onSummaryChange?: (summary: ReviewSummary) => void;
 }
 
@@ -80,12 +81,14 @@ function statusBadge(item: PaymentReviewItem) {
 
 export function ReviewScreen({
   fiscalYear,
-  pendingOpenFile,
-  onConsumeOpenFile,
+  pendingOpenFiles,
+  onConsumeOpenFiles,
   onSummaryChange,
 }: ReviewScreenProps) {
   const [activeTab, setActiveTab] = useState<ReviewTab>('NEEDS_REVIEW');
   const [schoolFilter, setSchoolFilter] = useState<string>('ALL');
+  const [selectedTemplateSchoolId, setSelectedTemplateSchoolId] = useState<string>('AUTO');
+  const [templates, setTemplates] = useState<SchoolTemplateRecord[]>([]);
   const [schools, setSchools] = useState<School[]>([]);
   const [items, setItems] = useState<PaymentReviewItem[]>([]);
   const [summary, setSummary] = useState<ReviewSummary>(EMPTY_SUMMARY);
@@ -140,7 +143,7 @@ export function ReviewScreen({
               ? null
               : Number(schoolFilter);
 
-        const [schoolList, reviewList, sum] = await Promise.all([
+        const [schoolList, reviewList, sum, tplList] = await Promise.all([
           window.electron.listSchools(),
           window.electron.listReviewItems({
             fiscal_year: fiscalYear,
@@ -148,9 +151,11 @@ export function ReviewScreen({
             school_id: filterSchoolId,
           }),
           window.electron.getReviewSummary(fiscalYear),
+          window.electron.listSchoolTemplates(),
         ]);
 
         setSchools(schoolList);
+        setTemplates(tplList);
         setItems(reviewList);
         setSummary(sum);
         onSummaryChange?.(sum);
@@ -226,7 +231,7 @@ export function ReviewScreen({
     };
   }, [editSchoolId, studentQuery, fiscalYear]);
 
-  // PDF取込処理
+  // PDF取込処理（複数日分まとめ読み込み対応：ファイル名順に連続処理、1ファイルエラーでも継続）
   const runIngestFiles = useCallback(
     async (files: { name: string; bytes: Uint8Array }[]) => {
       if (ingesting || files.length === 0) return;
@@ -234,22 +239,57 @@ export function ReviewScreen({
       let totalAuto = 0;
       let totalReview = 0;
       const allErrors: string[] = [];
+      const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+      const tplMap = new Map<number, SchoolTemplateRecord>(
+        templates.map((t) => [t.school_id, t]),
+      );
+      const forcedTemplate =
+        selectedTemplateSchoolId !== 'AUTO'
+          ? tplMap.get(Number(selectedTemplateSchoolId)) ?? null
+          : null;
+      const schoolEntries = schools.map((s) => ({
+        id: s.id,
+        name: s.name,
+        short_names: s.short_names,
+      }));
+
       try {
-        for (const f of files) {
-          const res = await processPdfFileForIngest(f.name, f.bytes, fiscalYear, (p) => {
-            setProgress(p);
-          });
-          totalAuto += res.results.filter((r) => r.payment.status === 'AUTO_MATCH').length;
-          totalReview += res.results.filter((r) => r.payment.status !== 'AUTO_MATCH').length;
-          allErrors.push(...res.errors);
+        for (let idx = 0; idx < sorted.length; idx++) {
+          const f = sorted[idx];
+          try {
+            const res = await processPdfFileForIngest(
+              f.name,
+              f.bytes,
+              fiscalYear,
+              (p) => {
+                setProgress(p);
+              },
+              {
+                forcedTemplate,
+                templatesBySchoolId: tplMap,
+                schools: schoolEntries,
+                fileIndex: idx + 1,
+                totalFiles: sorted.length,
+              },
+            );
+            totalAuto += res.results.filter((r) => r.payment.status === 'AUTO_MATCH').length;
+            totalReview += res.results.filter((r) => r.payment.status !== 'AUTO_MATCH').length;
+            allErrors.push(...res.errors.map((err) => `${f.name} ${err}`));
+          } catch (fileErr: unknown) {
+            const msg = fileErr instanceof Error ? fileErr.message : String(fileErr);
+            allErrors.push(`${f.name}: ${msg}`);
+          }
         }
         if (allErrors.length > 0) {
           showToast(
             'error',
-            `取込完了（自動一致 ${totalAuto}件 / 要確認 ${totalReview}件 / エラー ${allErrors.length}件）: ${allErrors[0]}`,
+            `取込完了（${sorted.length}ファイル / 自動一致 ${totalAuto}件 / 要確認 ${totalReview}件 / エラー ${allErrors.length}件）: ${allErrors[0]}`,
           );
         } else {
-          showToast('success', `取込完了：自動一致 ${totalAuto}件 / 要確認 ${totalReview}件`);
+          showToast(
+            'success',
+            `取込完了（${sorted.length}ファイル）：自動一致 ${totalAuto}件 / 要確認 ${totalReview}件`,
+          );
         }
         await loadData();
       } catch (e: unknown) {
@@ -259,16 +299,16 @@ export function ReviewScreen({
         setProgress(null);
       }
     },
-    [fiscalYear, ingesting, loadData, showToast],
+    [fiscalYear, ingesting, loadData, schools, selectedTemplateSchoolId, showToast, templates],
   );
 
-  // メニュー「ファイル → PDFを開く」からの取込
+  // メニュー「ファイル → PDFを開く」からの取込（複数ファイル対応）
   useEffect(() => {
-    if (!pendingOpenFile) return;
-    const file = pendingOpenFile;
-    onConsumeOpenFile();
-    runIngestFiles([{ name: file.name, bytes: new Uint8Array(file.content) }]);
-  }, [pendingOpenFile, onConsumeOpenFile, runIngestFiles]);
+    if (!pendingOpenFiles || pendingOpenFiles.length === 0) return;
+    const files = pendingOpenFiles;
+    onConsumeOpenFiles();
+    runIngestFiles(files.map((f) => ({ name: f.name, bytes: new Uint8Array(f.content) })));
+  }, [pendingOpenFiles, onConsumeOpenFiles, runIngestFiles]);
 
   const onDrop = useCallback(
     async (acceptedFiles: File[]) => {
@@ -505,7 +545,8 @@ export function ReviewScreen({
             {ingesting && progress ? (
               <div>
                 <div className="text-xs font-semibold text-blue-700 truncate">
-                  取込中: {progress.fileName} ({progress.currentPage} / {progress.totalPages} ページ)
+                  取込中{progress.totalFiles && progress.totalFiles > 1 ? ` [${progress.fileIndex}/${progress.totalFiles}]` : ''}:{' '}
+                  {progress.fileName} ({progress.currentPage} / {progress.totalPages} ページ)
                 </div>
                 <div className="w-full h-1.5 bg-slate-200 rounded-full mt-1 overflow-hidden">
                   <div
@@ -519,10 +560,33 @@ export function ReviewScreen({
             ) : (
               <div>
                 <div className="text-sm font-medium text-slate-700">
-                  振込用紙PDFをドラッグ＆ドロップ（またはクリックして選択）
+                  振込用紙PDFをドラッグ＆ドロップ（複数日分まとめ読込対応）
                 </div>
-                <div className="text-xs text-slate-500">
-                  複数PDF対応 ・ 住所黒塗り後にAI解析して自動名寄せします
+                <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2 mt-0.5">
+                  <span>住所・電話番号を黒塗りしてAI解析・自動名寄せします</span>
+                  {templates.length > 0 && (
+                    <span
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1"
+                    >
+                      <span className="text-slate-400">| 用紙レイアウト:</span>
+                      <select
+                        value={selectedTemplateSchoolId}
+                        onChange={(e) => setSelectedTemplateSchoolId(e.target.value)}
+                        className="text-[11px] border border-slate-300 rounded px-1.5 py-0.5 bg-white text-slate-700"
+                      >
+                        <option value="AUTO">自動判定（標準＋登録済テンプレート）</option>
+                        {templates.map((t) => {
+                          const sc = schools.find((s) => s.id === t.school_id);
+                          return (
+                            <option key={t.id} value={String(t.school_id)}>
+                              {sc ? `${sc.school_code} ${sc.name}` : `学校#${t.school_id}`} 専用
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </span>
+                  )}
                 </div>
               </div>
             )}
@@ -748,6 +812,18 @@ export function ReviewScreen({
                               </span>
                               {item.student_name}
                             </>
+                          ) : item.ocr_name ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                                暫定
+                              </span>
+                              {item.ocr_class_text && (
+                                <span className="text-xs font-medium text-slate-500">
+                                  {item.ocr_class_text}
+                                </span>
+                              )}
+                              <span className="text-slate-900">{item.ocr_name}</span>
+                            </span>
                           ) : (
                             <span className="text-rose-600 text-xs">生徒未紐づけ</span>
                           )}

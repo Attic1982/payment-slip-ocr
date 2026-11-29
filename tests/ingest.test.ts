@@ -306,4 +306,46 @@ describe('ingest pipeline', () => {
     expect(afterRoster.status).toBe('AUTO_MATCH');
     expect(afterRoster.review_reason).toBeNull();
   });
+
+  it('自動学校登録時は統一表記ルール（立川第五中学校→立川五中、昭島市立昭和中学校→昭和中）で登録される', () => {
+    const r1 = ingestPaymentPage(
+      db,
+      dataDir,
+      {
+        fiscalYear: 2026,
+        pdfPath: null,
+        pdfPageNo: 1,
+        ocr: {
+          schoolName: '立川第五中学校',
+          className: '4組',
+          name: '佐藤 翔太',
+          transferAmount: 8360,
+          actualPaidAmount: 8360,
+          paymentDate: '令和 7年11月18日',
+        },
+      },
+      '2026-11-28',
+    );
+    expect(r1.schoolName).toBe('立川五中');
+
+    const r2 = ingestPaymentPage(
+      db,
+      dataDir,
+      {
+        fiscalYear: 2026,
+        pdfPath: null,
+        pdfPageNo: 2,
+        ocr: {
+          schoolName: '昭島市立昭和中学校',
+          className: '1組',
+          name: '田中 一郎',
+          transferAmount: 8360,
+          actualPaidAmount: 8360,
+          paymentDate: '令和 7年11月18日',
+        },
+      },
+      '2026-11-28',
+    );
+    expect(r2.schoolName).toBe('昭和中');
+  });
 });

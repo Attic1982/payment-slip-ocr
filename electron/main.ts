@@ -34,6 +34,12 @@ import {
   searchStudents,
 } from './services/review';
 import { importRosterFile, type ImportResult } from './services/rosterImport';
+import {
+  deleteSchoolTemplate,
+  getSchoolTemplate,
+  listSchoolTemplates,
+  saveSchoolTemplate,
+} from './services/template';
 import { todayYmd } from '../src/shared/dateParse';
 import type {
   AppConfig,
@@ -42,6 +48,7 @@ import type {
   PaymentStatus,
   School,
 } from '../src/shared/types';
+import type { SchoolLayoutTemplate } from '../src/shared/template';
 
 // --- app-data:// カスタムプロトコルの特権登録（app.whenReady より前に必須） ---
 protocol.registerSchemesAsPrivileged([
@@ -126,36 +133,53 @@ function createWindow() {
   });
 
   const template: Electron.MenuItemConstructorOptions[] = [
+    ...(process.platform === 'darwin'
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about' as const },
+              { type: 'separator' as const },
+              { role: 'hide' as const },
+              { role: 'hideOthers' as const },
+              { role: 'unhide' as const },
+              { type: 'separator' as const },
+              { role: 'quit' as const },
+            ],
+          },
+        ]
+      : []),
     {
       label: 'ファイル',
       submenu: [
         {
-          label: 'PDFを開く',
+          label: 'PDFを開く（複数選択可）',
           accelerator: 'CmdOrCtrl+O',
           click: async () => {
             if (!mainWindow) return;
             const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
-              properties: ['openFile'],
+              properties: ['openFile', 'multiSelections'],
               filters: [{ name: 'PDF Files', extensions: ['pdf'] }],
             });
             if (!canceled && filePaths.length > 0) {
               try {
-                const filePath = filePaths[0];
-                const fileContent = fs.readFileSync(filePath);
-                mainWindow.webContents.send('open-file', {
-                  name: path.basename(filePath),
-                  content: fileContent,
-                });
+                const files = filePaths.map((fp) => ({
+                  name: path.basename(fp),
+                  content: fs.readFileSync(fp),
+                }));
+                mainWindow.webContents.send('open-files', files);
               } catch (e) {
                 console.error('Failed to read file', e);
               }
             }
           },
         },
-        { type: 'separator' },
-        { role: 'quit' },
+        ...(process.platform === 'darwin'
+          ? []
+          : [{ type: 'separator' as const }, { role: 'quit' as const }]),
       ],
     },
+    { role: 'editMenu' },
     {
       label: '表示',
       submenu: [
@@ -267,9 +291,9 @@ ipcMain.handle('config:select-data-dir', async () => {
 // IPC Handlers: OCR・取込パイプライン（Phase 2）
 // ==================================================================
 
-ipcMain.handle('analyze-image', async (_event, imageBase64: string) => {
+ipcMain.handle('analyze-image', async (_event, imageBase64: string, layoutHint?: string | null) => {
   const config = loadAppConfig(appConfigPath);
-  return ocrClient.analyzeImage(imageBase64, config.modelName);
+  return ocrClient.analyzeImage(imageBase64, config.modelName, layoutHint);
 });
 
 ipcMain.handle(
@@ -416,7 +440,8 @@ ipcMain.handle('ledger:school-detail', async (_event, payload: { schoolId: numbe
   const fy = payload.fiscalYear ?? cfg.fiscalYear;
   const school = getSchool(getDb(), payload.schoolId) ?? null;
   const summary = getStudentSummary(getDb(), fy, payload.schoolId);
-  return { school, summary };
+  const payments = listReviewItems(getDb(), { fiscal_year: fy, school_id: payload.schoolId });
+  return { school, summary, payments };
 });
 
 ipcMain.handle(
@@ -511,4 +536,35 @@ ipcMain.handle('shell:show-in-folder', async (_event, fullPath: string) => {
   if (fullPath) {
     shell.showItemInFolder(path.resolve(fullPath));
   }
+});
+
+// ==================================================================
+// IPC Handlers: 学校別振込用紙レイアウトテンプレート
+// ==================================================================
+
+ipcMain.handle('templates:list', async () => listSchoolTemplates(getDb()));
+
+ipcMain.handle('templates:get', async (_event, schoolId: number) => getSchoolTemplate(getDb(), schoolId));
+
+ipcMain.handle(
+  'templates:save',
+  async (
+    _event,
+    payload: {
+      schoolId: number;
+      layout: Partial<SchoolLayoutTemplate>;
+      ocrHint?: string | null;
+      sampleImageDataUrl?: string | null;
+    },
+  ) => saveSchoolTemplate(getDb(), getCurrentDataDir(), payload),
+);
+
+ipcMain.handle('templates:delete', async (_event, schoolId: number) => {
+  deleteSchoolTemplate(getDb(), getCurrentDataDir(), schoolId);
+  return { success: true };
+});
+
+ipcMain.handle('templates:detect', async (_event, imageBase64: string) => {
+  const cfg = loadAppConfig(appConfigPath);
+  return ocrClient.detectSlipLayout(imageBase64, cfg.modelName);
 });
